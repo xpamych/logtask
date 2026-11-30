@@ -72,6 +72,15 @@ function renderRichText(
       const language = block.lang ? ` class="language-${escapeHtml(block.lang)}"` : "";
       return `<pre><code${language}>${escapeHtml(block.text)}</code></pre>`;
     }
+    if (block.kind === "table") {
+      const headers = block.headers.map((header, column) =>
+        `<th scope="col" style="text-align:${block.align[column] ?? "left"}">${renderSegments(parseInline(header), refs, images)}</th>`,
+      ).join("");
+      const rows = block.rows.map((row) => `<tr>${row.map((cell, column) =>
+        `<td style="text-align:${block.align[column] ?? "left"}">${renderSegments(parseInline(cell), refs, images)}</td>`,
+      ).join("")}</tr>`).join("");
+      return `<table><thead><tr>${headers}</tr></thead><tbody>${rows}</tbody></table>`;
+    }
     const content = renderSegments(parseInline(block.text), refs, images);
     if (block.kind === "heading") {
       const level = Math.min(6, Math.max(2, block.level + 1));
@@ -144,6 +153,9 @@ const DOCUMENT_STYLE = `
   a { color: #087f8c; }
   img { max-width: 100%; height: auto; }
   pre { padding: 12px; overflow-x: auto; background: #f4f5f6; border-radius: 6px; }
+  table { width: 100%; margin: 10px 0; border-collapse: collapse; }
+  th, td { padding: 7px 10px; border: 1px solid #ccd1d5; vertical-align: top; overflow-wrap: anywhere; }
+  th { background: #f4f5f6; text-align: left; }
   code { font-family: ui-monospace, monospace; }
   mark { background: #fff0a6; }
   @page { margin: 15mm; }
@@ -180,8 +192,13 @@ function pageSegments(pages: PageDto[]): InlineSegment[] {
     page.preamble.join("\n"),
     ...page.blocks.map(visibleBlockText),
   ]);
-  return texts.flatMap((text) => splitMdBlocks(text.trim()).flatMap((block) =>
-    block.kind === "code" ? [] : parseInline(block.text)));
+  return texts.flatMap((text) => splitMdBlocks(text.trim()).flatMap((block) => {
+    if (block.kind === "code") return [];
+    if (block.kind === "table") {
+      return [...block.headers, ...block.rows.flat()].flatMap(parseInline);
+    }
+    return parseInline(block.text);
+  }));
 }
 
 function imageSegments(segments: InlineSegment[]): InlineSegment[] {

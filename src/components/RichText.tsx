@@ -62,7 +62,13 @@ export function RichText(props: {
 
   createEffect(() => {
     const ids = uniqueBlockRefIds(
-      blocks().flatMap((block) => block.kind === "code" ? [] : parseInline(block.text)),
+      blocks().flatMap((block) => {
+        if (block.kind === "code") return [];
+        if (block.kind === "table") {
+          return [...block.headers, ...block.rows.flat()].flatMap(parseInline);
+        }
+        return parseInline(block.text);
+      }),
     );
     const epoch = requests.next();
     setRefs({});
@@ -166,6 +172,40 @@ export function RichText(props: {
       {(blk) => {
         if (blk.kind === "code") {
           return <CodeBlock text={blk.text} lang={blk.lang} />;
+        }
+        if (blk.kind === "table") {
+          return (
+            <div class="md-table-wrapper" tabindex="0" role="region" aria-label="Таблица">
+              <table class="md-table">
+                <thead>
+                  <tr>
+                    <For each={blk.headers}>
+                      {(header, column) => (
+                        <th scope="col" style={{ "text-align": blk.align[column()] ?? "left" }}>
+                          {renderSegments(parseInline(header))}
+                        </th>
+                      )}
+                    </For>
+                  </tr>
+                </thead>
+                <tbody>
+                  <For each={blk.rows}>
+                    {(row) => (
+                      <tr>
+                        <For each={row}>
+                          {(cell, column) => (
+                            <td style={{ "text-align": blk.align[column()] ?? "left" }}>
+                              {renderSegments(parseInline(cell))}
+                            </td>
+                          )}
+                        </For>
+                      </tr>
+                    )}
+                  </For>
+                </tbody>
+              </table>
+            </div>
+          );
         }
         if (blk.kind === "heading") {
           return (

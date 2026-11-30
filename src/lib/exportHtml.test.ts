@@ -143,3 +143,10 @@ test("имена файлов безопасны и отражают стран�
   ]), "2026_11_10—2026_11_08");
   assert.equal(exportFileStem([]), "logtask-export");
 });
+
+
+test("markdown-таблица экспортируется с заголовком, ячейками и выравниванием", () => {
+  const html = renderPagesHtml([page([block("| A | B |\n|:---|---:|\n| **x** | y |")])]);
+  assert.match(html, /<table><thead><tr><th scope="col" style="text-align:left">A<\/th><th scope="col" style="text-align:right">B<\/th><\/tr><\/thead>/);
+  assert.match(html, /<td style="text-align:left"><strong>x<\/strong><\/td><td style="text-align:right">y<\/td>/);
+});

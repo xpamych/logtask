@@ -36,3 +36,30 @@ test("variable_backticks_and_fenced_code_are_literal", () => {
   const blocks = splitMdBlocks("```md\n[[A]] #tag\n```");
   assert.deepEqual(blocks, [{ kind: "code", text: "[[A]] #tag", lang: "md" }]);
 });
+
+
+test("markdown-таблица распознаёт заголовок, строки и выравнивание", () => {
+  assert.deepEqual(
+    splitMdBlocks("| Порт | PD | USB |\n|:---|:---:|-:|\n| 1 | 5 В | USB4 |\n| 2 | 3 В | USB 3.2 |"),
+    [{
+      kind: "table",
+      headers: ["Порт", "PD", "USB"],
+      rows: [["1", "5 В", "USB4"], ["2", "3 В", "USB 3.2"]],
+      align: ["left", "center", "right"],
+    }],
+  );
+});
+
+test("экранированная и кодовая вертикальная черта не разбивает ячейку", () => {
+  assert.deepEqual(
+    splitMdBlocks("| A | B |\n|---|---|\n| x\\|y | `a|b` |")[0],
+    { kind: "table", headers: ["A", "B"], rows: [["x|y", "`a|b`"]], align: [null, null] },
+  );
+});
+
+test("обычный текст с вертикальной чертой не становится таблицей", () => {
+  assert.deepEqual(splitMdBlocks("a | b\nтекст"), [
+    { kind: "line", text: "a | b" },
+    { kind: "line", text: "текст" },
+  ]);
+});

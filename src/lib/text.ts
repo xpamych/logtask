@@ -288,19 +288,61 @@ export function parseInline(input: string): InlineSegment[] {
   return segments;
 }
 
-/** Блочная структура текста блока: заголовки (#..######), блоки кода ```
- *  (с языком из ограждения), остальные строки — обычные */
+export type TableAlignment = "left" | "center" | "right" | null;
+
+/** Блочная структура текста блока: заголовки (#..######), блоки кода ```,
+ *  Markdown-таблицы и обычные строки. */
 export type MdBlock =
   | { kind: "code"; text: string; lang?: string }
   | { kind: "heading"; level: number; text: string }
+  | { kind: "table"; headers: string[]; rows: string[][]; align: TableAlignment[] }
   | { kind: "line"; text: string };
+
+function splitTableRow(line: string): string[] {
+  const trimmed = line.trim();
+  const source = trimmed.startsWith("|") ? trimmed.slice(1) : trimmed;
+  const input = source.endsWith("|") && !source.endsWith("\\|") ? source.slice(0, -1) : source;
+  const cells: string[] = [];
+  let cell = "";
+  let escaped = false;
+  let inCode = false;
+  for (const char of input) {
+    if (escaped) {
+      cell += char;
+      escaped = false;
+    } else if (char === "\\") {
+      escaped = true;
+    } else if (char === "`") {
+      cell += char;
+      inCode = !inCode;
+    } else if (char === "|" && !inCode) {
+      cells.push(cell.trim());
+      cell = "";
+    } else {
+      cell += char;
+    }
+  }
+  if (escaped) cell += "\\";
+  cells.push(cell.trim());
+  return cells;
+}
+
+function tableDelimiter(line: string): TableAlignment[] | null {
+  const cells = splitTableRow(line);
+  if (cells.length === 0 || cells.some((cell) => !/^:?-+:?$/.test(cell))) return null;
+  return cells.map((cell) => cell.startsWith(":") && cell.endsWith(":")
+    ? "center"
+    : cell.endsWith(":") ? "right" : cell.startsWith(":") ? "left" : null);
+}
 
 export function splitMdBlocks(text: string): MdBlock[] {
   const blocks: MdBlock[] = [];
   let inCode = false;
   let codeLang: string | undefined;
   let buf: string[] = [];
-  for (const line of text.split("\n")) {
+  const lines = text.split("\n");
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index];
     if (line.trim().startsWith("```")) {
       if (inCode) {
         blocks.push({ kind: "code", text: buf.join("\n"), lang: codeLang });
@@ -316,6 +358,22 @@ export function splitMdBlocks(text: string): MdBlock[] {
     if (inCode) {
       buf.push(line);
       continue;
+    }
+    if (line.includes("|") && index + 1 < lines.length) {
+      const headers = splitTableRow(line);
+      const align = tableDelimiter(lines[index + 1]);
+      if (align && headers.length === align.length) {
+        const rows: string[][] = [];
+        index += 2;
+        while (index < lines.length && lines[index].includes("|") && lines[index].trim() !== "") {
+          const row = splitTableRow(lines[index]);
+          rows.push(Array.from({ length: headers.length }, (_, column) => row[column] ?? ""));
+          index += 1;
+        }
+        index -= 1;
+        blocks.push({ kind: "table", headers, rows, align });
+        continue;
+      }
     }
     const h = /^(#{1,6})\s+(.*)$/.exec(line);
     if (h) {
