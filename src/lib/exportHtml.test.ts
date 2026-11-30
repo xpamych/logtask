@@ -21,6 +21,7 @@ function block(content: string, indent = 0, overrides: Partial<BlockDto> = {}): 
     scheduled: null,
     extra: [],
     source: content,
+    refBacklinks: [],
     ...overrides,
   };
 }

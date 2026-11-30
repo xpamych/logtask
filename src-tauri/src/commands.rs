@@ -38,6 +38,8 @@ pub struct BlockDto {
     /// полный редактируемый текст блока (как в Logseq): [#X] + контент +
     /// все строки-продолжения без базового отступа
     pub source: String,
+    /// блоки, содержащие ((block-ref)) на постоянный id:: этого блока
+    pub ref_backlinks: Vec<BacklinkDto>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -90,6 +92,7 @@ impl From<&Block> for BlockDto {
             scheduled: b.props.get("scheduled").cloned(),
             extra: block_extra(b),
             source: b.edit_source(),
+            ref_backlinks: Vec::new(),
         }
     }
 }
@@ -496,7 +499,13 @@ fn page_get_impl(graph: &Graph, root: &std::path::Path, name: &str) -> Result<Pa
         .order
         .iter()
         .filter_map(|id| graph.blocks.get(id))
-        .map(BlockDto::from)
+        .map(|block| {
+            let mut dto = BlockDto::from(block);
+            if let Some(ref_id) = block.props.get("id") {
+                dto.ref_backlinks = block_ref_backlink_dtos(graph, root, ref_id);
+            }
+            dto
+        })
         .collect();
     Ok(PageDto {
         name: external_page_name(graph, root, &page.name),
@@ -551,6 +560,26 @@ fn backlink_dtos(graph: &Graph, root: &std::path::Path, name: &str) -> Vec<Backl
                 text: b.content.trim_end().chars().take(120).collect(),
                 task: b.is_task(),
                 status: b.status.map(|s| s.to_marker().to_string()),
+            })
+        })
+        .collect()
+}
+
+fn block_ref_backlink_dtos(
+    graph: &Graph,
+    root: &std::path::Path,
+    target: &str,
+) -> Vec<BacklinkDto> {
+    graph
+        .block_backlinks_of(target)
+        .into_iter()
+        .filter_map(|(id, page)| {
+            graph.blocks.get(&id).map(|block| BacklinkDto {
+                uuid: id,
+                page: external_page_name(graph, root, &page),
+                text: block.content.trim_end().chars().take(120).collect(),
+                task: block.is_task(),
+                status: block.status.map(|status| status.to_marker().to_string()),
             })
         })
         .collect()
@@ -2703,7 +2732,7 @@ fn base64_encode(data: &[u8]) -> String {
 mod tests {
     use super::{
         backlink_dtos, base64_encode, canonicalize_query, localize_query,
-        migrate_stored_settings, prev_journals_slice, query_task_dtos, task_dto,
+        migrate_stored_settings, page_get_impl, prev_journals_slice, query_task_dtos, task_dto,
     };
 
     #[test]
@@ -2947,6 +2976,33 @@ mod tests {
         assert_eq!(query.filter.page_prefix.as_deref(), Some("Repo/"));
         assert_eq!(query.filter.exclude_page.as_deref(), Some("A,Missing"));
         assert_eq!(graph.query(&query).len(), 0);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn page_dto_includes_block_ref_backlinks_on_target() {
+        let dir = std::env::temp_dir().join("logtask_block_ref_backlink_dto_test");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("pages")).unwrap();
+        let target = "019a2f10-7c3e-7c21-9f4a-3fd6c6e1a812";
+        std::fs::write(dir.join("pages/Цель.md"), format!("- Исходный блок\n  id:: {target}\n")).unwrap();
+        std::fs::write(
+            dir.join("pages/Источник.md"),
+            format!("- Ссылка (({target})) и повтор (({target}))\n"),
+        )
+        .unwrap();
+        let mut graph = crate::core::model::Graph::default();
+        graph.index_dir(&dir).unwrap();
+
+        let page = page_get_impl(&graph, &dir, "Цель").unwrap();
+
+        assert_eq!(page.blocks.len(), 1);
+        assert_eq!(page.blocks[0].ref_backlinks.len(), 1);
+        assert_eq!(
+            page.blocks[0].ref_backlinks[0].page,
+            "logtask_block_ref_backlink_dto_test/Источник"
+        );
+        assert!(page.blocks[0].ref_backlinks[0].text.starts_with("Ссылка"));
         let _ = std::fs::remove_dir_all(dir);
     }
 

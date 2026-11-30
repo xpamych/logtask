@@ -7,6 +7,7 @@ const block = (uuid: string, indent: number): BlockDto => ({
   uuid, indent, status: null, statusLabel: null, priority: null, content: uuid,
   task: false, urgency: null, importance: null, links: [], clockRunning: false,
   clockTotal: null, deadline: null, scheduled: null, extra: [], source: uuid,
+  refBacklinks: [],
 });
 const blocks = [block("a", 0), block("a1", 1), block("a2", 2), block("b", 0)];
 

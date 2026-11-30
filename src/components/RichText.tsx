@@ -76,12 +76,20 @@ export function RichText(props: {
       setRefs({});
       return;
     }
-    void blockRefsResolve(ids).then((resolved) => {
-      if (!requests.isCurrent(epoch)) return;
-      setRefs(Object.fromEntries(resolved.map((target) => [target.uuid, target])));
-    }).catch(() => {
-      if (requests.isCurrent(epoch)) setRefs({});
-    });
+    const resolve = (retry: boolean) => {
+      void blockRefsResolve(ids).then((resolved) => {
+        if (!requests.isCurrent(epoch)) return;
+        setRefs(Object.fromEntries(resolved.map((target) => [target.uuid, target])));
+        if (retry && resolved.some((target) => !target.found)) {
+          window.setTimeout(() => {
+            if (requests.isCurrent(epoch)) resolve(false);
+          }, 700);
+        }
+      }).catch(() => {
+        if (requests.isCurrent(epoch)) setRefs({});
+      });
+    };
+    resolve(true);
   });
 
   const link = (seg: InlineSegment) => (
@@ -99,25 +107,30 @@ export function RichText(props: {
   );
 
   const blockRef = (seg: InlineSegment): JSX.Element => {
-    const target = refs()[seg.target ?? ""];
-    if (!target) return seg.text;
-    if (!target.found) {
-      return <span class="block-ref-missing" title="Блок не найден">{seg.text}</span>;
-    }
+    const uuid = seg.target ?? "";
     return (
-      <button
-        type="button"
-        class="block-ref"
-        data-uuid={seg.target}
-        aria-label={`${target.text} — открыть блок на странице ${target.page}`}
-        title={`Открыть блок на странице ${target.page}`}
-        onClick={(e) => {
-          e.stopPropagation();
-          props.onOpenPage?.(target.page, target.blockUuid);
-        }}
-      >
-        {target.text}
-      </button>
+      <Show when={refs()[uuid]} fallback={seg.text}>
+        {(target) => (
+          <Show
+            when={target().found}
+            fallback={<span class="block-ref-missing" title="Блок не найден">{seg.text}</span>}
+          >
+            <button
+              type="button"
+              class="block-ref"
+              data-uuid={uuid}
+              aria-label={`${target().text} — открыть блок на странице ${target().page}`}
+              title={`Открыть блок на странице ${target().page}`}
+              onClick={(event) => {
+                event.stopPropagation();
+                props.onOpenPage?.(target().page, target().blockUuid);
+              }}
+            >
+              {target().text}
+            </button>
+          </Show>
+        )}
+      </Show>
     );
   };
 

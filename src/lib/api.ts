@@ -142,6 +142,8 @@ export interface BlockDto {
   /** полный редактируемый текст блока (как в Logseq): [#X] + контент +
    *  все строки-продолжения без базового отступа */
   source: string;
+  /** блоки, содержащие ((block-ref)) на постоянный id:: этого блока */
+  refBacklinks: BacklinkDto[];
 }
 
 export interface PageDto {

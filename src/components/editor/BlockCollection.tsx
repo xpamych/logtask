@@ -14,7 +14,7 @@ export function BlockCollection(props: {
   containerId: string;
   blocks: BlockDto[];
   settings?: Settings | null;
-  onOpenPage?: (name: string) => void;
+  onOpenPage?: (name: string, uuid?: string) => void;
   onChanged?: () => void;
   onStatusChange?: (uuid: string, marker: string) => Promise<string>;
   onDelete?: (uuid: string) => void | Promise<void>;

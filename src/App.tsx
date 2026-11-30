@@ -385,6 +385,12 @@ const App: Component = () => {
     }
   };
 
+  const removeRecentPage = (name: string) => {
+    const list = recentPages().filter((page) => page !== name);
+    setRecentPages(list);
+    saveRecentPages(list);
+  };
+
   const showJournal = () => navigate({ kind: "journal" });
 
   const showTasksPage = () => navigate({ kind: "tasks" });
@@ -865,6 +871,7 @@ const App: Component = () => {
                 queueMicrotask(() => void journalTapeRef?.openDay(name));
               }}
               onOpenPage={openPage}
+              onRemoveRecentPage={removeRecentPage}
               onShowJournal={showJournal}
               onShowTasks={showTasksPage}
               onShowAllPages={showAllPagesView}

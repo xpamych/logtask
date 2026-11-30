@@ -50,6 +50,7 @@ impl Graph {
         self.blocks.clear();
         self.pages.clear();
         self.backlinks.clear();
+        self.block_backlinks.clear();
         self.block_page.clear();
 
         if let Some((cached, stats)) = super::index_cache::load(root) {
@@ -192,6 +193,7 @@ impl Graph {
     /// Перестраивает карту обратных ссылок: page-name → блоки, которые ссылаются
     pub fn rebuild_backlinks(&mut self, root: &Path) {
         self.backlinks.clear();
+        self.block_backlinks.clear();
         for (id, block) in &self.blocks {
             for link in &block.links {
                 let target = match link {
@@ -203,7 +205,16 @@ impl Graph {
                                     .is_ok_and(|graph| target.starts_with(&format!("{graph}/")))
                         })
                         .unwrap_or_else(|| target.clone()),
-                    LinkTarget::Block(_) | LinkTarget::Asset(_) => continue,
+                    LinkTarget::Block(raw) => {
+                        if let Ok(target) = Uuid::parse_str(raw) {
+                            self.block_backlinks
+                                .entry(target.to_string())
+                                .or_default()
+                                .push(*id);
+                        }
+                        continue;
+                    }
+                    LinkTarget::Asset(_) => continue,
                 };
                 self.backlinks.entry(target).or_default().push(*id);
             }

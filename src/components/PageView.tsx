@@ -156,14 +156,21 @@ export function PageView(props: {
     }
   };
 
+  let focusAttempts = 0;
   /// прокручивает к блоку и подсвечивает его
   const focusBlock = (uuid: string) => {
     const el = mainEl?.querySelector(`[data-uuid="${uuid}"]`);
-    if (el) {
-      el.scrollIntoView({ block: "center", behavior: "auto" });
-      el.classList.add("block-focus");
-      window.setTimeout(() => el.classList.remove("block-focus"), 2200);
+    if (!el) {
+      if (focusAttempts < 10) {
+        focusAttempts += 1;
+        requestAnimationFrame(() => focusBlock(uuid));
+      }
+      return;
     }
+    lastFocused = uuid;
+    el.scrollIntoView({ block: "center", behavior: "auto" });
+    el.classList.add("block-focus");
+    window.setTimeout(() => el.classList.remove("block-focus"), 2200);
   };
 
   const onStatusChange = async (uuid: string, marker: string): Promise<string> => {
@@ -217,7 +224,7 @@ export function PageView(props: {
     if (!id || id === lastFocused) return;
     // страница ещё грузится или видна предыдущая — ждём нужный источник
     if (!focusMatchesPage(page()?.name ?? null, props.name)) return;
-    lastFocused = id;
+    focusAttempts = 0;
     queueMicrotask(() => focusBlock(id));
   });
 

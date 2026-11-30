@@ -10,6 +10,8 @@ import {
   IconX,
 } from "~/components/icons";
 import { SETTINGS_SECTIONS } from "./SettingsPage";
+import { graphBaseName } from "~/lib/crossGraph";
+import { localQueryText } from "~/lib/pageTree";
 import { MiniCalendar } from "./MiniCalendar";
 import type { SettingsSection } from "./SettingsPage";
 
@@ -29,6 +31,7 @@ export function Sidebar(props: {
   refreshKey: number;
   onOpenDay: (name: string) => void;
   onOpenPage: (name: string) => void;
+  onRemoveRecentPage: (name: string) => void;
   onShowJournal: () => void;
   onShowTasks: () => void;
   onShowAllPages: () => void;
@@ -236,9 +239,23 @@ export function Sidebar(props: {
             <div class="scroll-list">
               <For each={props.recentPages}>
                 {(name) => (
-                  <button class="page-item" onClick={() => props.onOpenPage(name)}>
-                    {name}
-                  </button>
+                  <div class="recent-page-row">
+                    <button
+                      class="page-item"
+                      title={name}
+                      onClick={() => props.onOpenPage(name)}
+                    >
+                      {localQueryText(name, graphBaseName(props.summary?.root ?? ""))}
+                    </button>
+                    <button
+                      class="graph-menu-remove"
+                      aria-label={`Убрать ${name} из недавних`}
+                      title="Убрать из недавнего"
+                      onClick={() => props.onRemoveRecentPage(name)}
+                    >
+                      <IconX size={12} />
+                    </button>
+                  </div>
                 )}
               </For>
             </div>

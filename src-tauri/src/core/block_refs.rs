@@ -101,6 +101,23 @@ impl Graph {
             .collect()
     }
 
+    /// Блоки, содержащие ((block-ref)) на постоянный id::, в стабильном
+    /// порядке страниц и блоков. Повторная ссылка в одном блоке считается один раз.
+    pub fn block_backlinks_of(&self, raw_id: &str) -> Vec<(Uuid, String)> {
+        let Ok(target) = Uuid::parse_str(raw_id) else {
+            return Vec::new();
+        };
+        let Some(source_ids) = self.block_backlinks.get(&target.to_string()) else {
+            return Vec::new();
+        };
+        let mut remaining: std::collections::HashSet<Uuid> = source_ids.iter().copied().collect();
+        self.block_ref_candidates()
+            .into_iter()
+            .filter(|(block, _)| block.id.is_some_and(|id| remaining.remove(&id)))
+            .map(|(block, page)| (block.id.expect("блок в графе имеет UUID"), page))
+            .collect()
+    }
+
     pub fn search_block_refs(&self, query: &str, limit: usize) -> Vec<BlockRefTarget> {
         let query = query.trim().to_lowercase();
         if query.is_empty() || limit == 0 {
@@ -137,7 +154,7 @@ fn block_ref_text(block: &Block) -> String {
 #[cfg(test)]
 mod tests {
     use crate::core::index::IndexStats;
-    use crate::core::model::{Graph, PageKind};
+    use crate::core::model::{Graph, LinkTarget, PageKind};
 
     const A: &str = "019a2f10-7c3e-7c21-9f4a-3fd6c6e1a812";
     const B: &str = "019a2f10-7c3e-7c21-9f4a-3fd6c6e1a813";
@@ -195,6 +212,28 @@ mod tests {
         assert!(result[1].is_none());
         assert_eq!(result[2].as_ref().unwrap().block_id, expected_block);
         assert!(result[3].is_none());
+    }
+
+    #[test]
+    fn block_backlinks_are_ordered_and_deduplicated_per_source_block() {
+        let mut graph = graph();
+        let source = graph.pages["a"].order[0];
+        graph
+            .blocks
+            .get_mut(&source)
+            .unwrap()
+            .set_content(&format!("Первая (({A})) и повтор (({A}))"));
+        graph.blocks.get_mut(&source).unwrap().links = vec![
+            LinkTarget::Block(A.to_string()),
+            LinkTarget::Block(A.to_string()),
+        ];
+        graph.rebuild_backlinks(std::path::Path::new("/tmp/Graph"));
+
+        let result = graph.block_backlinks_of(A);
+
+        assert_eq!(result, vec![(source, "a".to_string())]);
+        assert!(graph.block_backlinks_of(UNKNOWN).is_empty());
+        assert!(graph.block_backlinks_of("не uuid").is_empty());
     }
 
     #[test]

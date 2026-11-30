@@ -11,6 +11,7 @@ import { canSaveBlock } from "./editor/editorCommands";
 import { enterCreatesChild } from "~/lib/blockTree";
 import { RichText } from "./RichText";
 import { BlockMenu } from "./BlockMenu";
+import { BlockRefBacklinks } from "./BlockRefBacklinks";
 import { StatusPrioDot } from "./StatusPrioDot";
 import { Autocomplete, createAutocomplete } from "./Autocomplete";
 import type { BlockDto, Settings } from "~/lib/api";
@@ -31,16 +32,10 @@ import {
   taskSetQuadrant,
 } from "~/lib/api";
 
-const QUADRANT_HINT: Record<string, string> = {
-  high: "▲",
-  medium: "◆",
-  low: "·",
-};
-
 export function BlockView(props: {
   block: BlockDto;
   firstBlock?: boolean;
-  onOpenPage?: (name: string) => void;
+  onOpenPage?: (name: string, uuid?: string) => void;
   onChanged?: () => void;
   onStatusChange?: (uuid: string, marker: string) => Promise<string>;
   onDelete?: (uuid: string) => void | Promise<void>;
@@ -454,7 +449,10 @@ export function BlockView(props: {
               if (event.shiftKey) props.onSelect?.(b.uuid, true);
               else startEdit(event);
             }}>
-              <RichText text={b.content} onOpenPage={onOpen} />
+              <span class="block-main-line">
+                <RichText text={b.content} onOpenPage={onOpen} />
+                <BlockRefBacklinks items={b.refBacklinks} onOpenPage={onOpen} />
+              </span>
               <Show when={b.extra.length > 0}>
                 <span class="block-extra">
                   <RichText text={b.extra.join("\n")} onOpenPage={onOpen} />
@@ -514,15 +512,6 @@ export function BlockView(props: {
           {(message) => <div class="error">{message()}</div>}
         </Show>
       </div>
-      {(b.urgency || b.importance) && (
-        <span
-          class="quad-hint"
-          title={`срочность: ${b.urgency ?? "-"}, важность: ${b.importance ?? "-"}`}
-        >
-          {b.urgency && QUADRANT_HINT[b.urgency]}
-          {b.importance && QUADRANT_HINT[b.importance]}
-        </span>
-      )}
       <Show when={b.clockRunning}>
         <span class="clock-running" title="идёт отсчёт времени">
           ●

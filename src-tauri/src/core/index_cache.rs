@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use super::index::IndexStats;
 use super::model::{Graph, PageKind};
 
-const FORMAT_VERSION: u32 = 3;
+const FORMAT_VERSION: u32 = 4;
 const CACHE_REL_PATH: &str = ".logtask/index-cache.bin";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
