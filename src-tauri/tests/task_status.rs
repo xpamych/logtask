@@ -273,14 +273,14 @@ fn append_block_adds_to_page() {
 }
 
 #[test]
-fn delete_block_removes_subtree() {
+fn delete_block_promotes_children() {
     let dir = std::env::temp_dir().join("logtask_delete_test");
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(dir.join("journals")).unwrap();
     let file = dir.join("journals/2026_10_07.md");
     fs::write(
         &file,
-        "- оставляем\n- TODO удаляем\n\t- ребёнок\n\t- ещё ребёнок\n",
+        "- оставляем\n- TODO удаляем\n\t- ребёнок\n\t  key:: value\n\t\t- внук\n\t- ещё ребёнок\n- после\n",
     )
     .unwrap();
 
@@ -298,8 +298,11 @@ fn delete_block_removes_subtree() {
     let after = fs::read_to_string(&file).unwrap();
     assert!(after.contains("- оставляем"), "{after}");
     assert!(!after.contains("удаляем"), "{after}");
-    assert!(!after.contains("ребёнок"), "{after}");
-    assert_eq!(graph.blocks.len(), 1);
+    assert_eq!(
+        after,
+        "- оставляем\n- ребёнок\n  key:: value\n\t- внук\n- ещё ребёнок\n- после\n"
+    );
+    assert_eq!(graph.blocks.len(), 5);
 }
 
 #[test]

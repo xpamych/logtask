@@ -562,7 +562,7 @@ impl Graph {
         self.mutate_block(id, root, |b| b.set_source(content))
     }
 
-    /// Удаляет блок и его дочерние блоки
+    /// Удаляет блок, поднимая его детей на освободившийся уровень
     pub fn delete_block(&mut self, id: &Uuid, root: &Path) -> std::io::Result<Option<String>> {
         let page_name = self.page_of_block(id);
         if page_name.is_empty() {
@@ -585,21 +585,63 @@ impl Graph {
         // защита от перезаписи чужих правок — до любых мутаций памяти
         check_mtime(&abs, mtime)?;
 
-        // собираем удаляемое поддерево
-        let mut to_remove: Vec<Uuid> = vec![*id];
-        let mut stack = vec![*id];
-        while let Some(cur) = stack.pop() {
-            if let Some(b) = self.blocks.get(&cur) {
-                stack.extend(b.children.iter().copied());
-                to_remove.extend(b.children.iter().copied());
+        // Дети занимают место удаляемого блока, сохраняя взаимную вложенность.
+        let (parent, new_prefix, children) = {
+            let block = &self.blocks[id];
+            (
+                block.parent,
+                block.raw.indent_str.clone(),
+                block.children.clone(),
+            )
+        };
+        let mut siblings = match parent {
+            Some(parent) => self.blocks[&parent].children.clone(),
+            None => self.pages[&page_name].roots.clone(),
+        };
+        let position = siblings
+            .iter()
+            .position(|item| item == id)
+            .expect("блок у родителя");
+        siblings.splice(position..=position, children.iter().copied());
+        match parent {
+            Some(parent) => self.blocks.get_mut(&parent).expect("родитель").children = siblings,
+            None => self.pages.get_mut(&page_name).expect("страница").roots = siblings,
+        }
+
+        for child in children {
+            let old_prefix = self.blocks[&child].raw.indent_str.clone();
+            let mut stack = vec![child];
+            while let Some(current) = stack.pop() {
+                let block = self.blocks.get_mut(&current).expect("дочерний блок");
+                block.indent -= 1;
+                let suffix = block
+                    .raw
+                    .indent_str
+                    .strip_prefix(&old_prefix)
+                    .unwrap_or("")
+                    .to_string();
+                block.raw.indent_str = format!("{new_prefix}{suffix}");
+                for item in &mut block.raw.trailing {
+                    let indent = match item {
+                        super::model::Trailing::Prop { indent, .. }
+                        | super::model::Trailing::LogbookStart(indent)
+                        | super::model::Trailing::LogbookEnd(indent)
+                        | super::model::Trailing::Clock { indent, .. }
+                        | super::model::Trailing::Raw { indent, .. } => indent,
+                        super::model::Trailing::Blank => continue,
+                    };
+                    let suffix = indent.strip_prefix(&old_prefix).unwrap_or("  ").to_string();
+                    *indent = format!("{new_prefix}{suffix}");
+                }
+                if current == child {
+                    block.parent = parent;
+                }
+                stack.extend(block.children.iter().copied());
             }
         }
-        for r in &to_remove {
-            self.remove_block(r);
-        }
+        self.remove_block(id);
         if let Some(page) = self.pages.get_mut(&page_name) {
-            page.order.retain(|x| !to_remove.contains(x));
-            page.roots.retain(|x| !to_remove.contains(x));
+            page.order.retain(|x| x != id);
         }
 
         let page_snapshot = self.pages[&page_name].clone();
