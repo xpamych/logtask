@@ -1,6 +1,6 @@
 {
   "name": "logtask",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Lightweight Logseq-like journal + task app on .md files",
   "type": "module",
   "scripts": {
