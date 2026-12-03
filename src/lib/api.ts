@@ -653,10 +653,11 @@ export async function blockRefsSearch(query: string, limit = 6): Promise<BlockRe
 export interface BlockRefCreatedDto {
   ref: string;
   uuid: string;
+  sourceUuid?: string;
 }
 
-export async function blockRefCreate(uuid: string): Promise<BlockRefCreatedDto> {
-  return invoke<BlockRefCreatedDto>("block_ref_create", { uuid });
+export async function blockRefCreate(uuid: string, editingUuid?: string): Promise<BlockRefCreatedDto> {
+  return invoke<BlockRefCreatedDto>("block_ref_create", { uuid, editingUuid: editingUuid ?? null });
 }
 
 /** Сохраняет изображение из буфера в assets графа */

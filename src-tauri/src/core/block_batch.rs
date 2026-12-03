@@ -1,6 +1,6 @@
+use super::model::{Block, Graph, Trailing};
 use std::{collections::HashSet, io, path::Path};
 use uuid::Uuid;
-use super::model::{Block, Graph, Trailing};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BatchOperation {
@@ -28,7 +28,10 @@ fn normalized(graph: &Graph, ids: &[Uuid]) -> io::Result<(String, Vec<Uuid>)> {
     }
     let mut page_name = None;
     for id in ids {
-        let page = graph.block_page.get(id).ok_or_else(|| invalid("блок не найден"))?;
+        let page = graph
+            .block_page
+            .get(id)
+            .ok_or_else(|| invalid("блок не найден"))?;
         if page_name.as_ref().is_some_and(|name| name != page) {
             return Err(invalid("блоки принадлежат разным страницам"));
         }
@@ -78,7 +81,11 @@ fn shift_tree(graph: &mut Graph, id: Uuid, delta: i8) {
     let mut stack = vec![id];
     while let Some(current) = stack.pop() {
         let block = graph.blocks.get_mut(&current).unwrap();
-        block.indent = if delta > 0 { block.indent + 1 } else { block.indent - 1 };
+        block.indent = if delta > 0 {
+            block.indent + 1
+        } else {
+            block.indent - 1
+        };
         block.raw.indent_str = "\t".repeat(block.indent as usize);
         stack.extend(block.children.iter().copied());
     }
@@ -122,7 +129,10 @@ fn outdent_one(graph: &mut Graph, page: &str, id: Uuid) -> bool {
     old_siblings.retain(|item| item != &id);
     replace_siblings(graph, page, Some(parent), old_siblings);
     let mut new_siblings = siblings(graph, page, &parent);
-    let parent_index = new_siblings.iter().position(|item| item == &parent).unwrap();
+    let parent_index = new_siblings
+        .iter()
+        .position(|item| item == &parent)
+        .unwrap();
     new_siblings.insert(parent_index + 1, id);
     replace_siblings(graph, page, grandparent, new_siblings);
     graph.blocks.get_mut(&id).unwrap().parent = grandparent;
@@ -182,7 +192,8 @@ impl Graph {
         let Some((_, kind, rel_path, abs)) = self.page_io(&roots[0], root)? else {
             return Err(invalid("страница не найдена"));
         };
-        if let BatchOperation::Move { direction } | BatchOperation::Indent { direction } = operation {
+        if let BatchOperation::Move { direction } | BatchOperation::Indent { direction } = operation
+        {
             if !matches!(direction, -1 | 1) {
                 return Err(invalid("направление должно быть -1 или 1"));
             }
@@ -209,7 +220,11 @@ impl Graph {
                 !all.is_empty()
             }
             BatchOperation::Move { direction } => {
-                let ordered: Vec<_> = if direction > 0 { roots.iter().rev().copied().collect() } else { roots.clone() };
+                let ordered: Vec<_> = if direction > 0 {
+                    roots.iter().rev().copied().collect()
+                } else {
+                    roots.clone()
+                };
                 let mut changed = false;
                 let mut valid = true;
                 for id in ordered {
@@ -220,7 +235,11 @@ impl Graph {
                 changed && valid
             }
             BatchOperation::Indent { direction } => {
-                let ordered: Vec<_> = if direction > 0 { roots.clone() } else { roots.iter().rev().copied().collect() };
+                let ordered: Vec<_> = if direction > 0 {
+                    roots.clone()
+                } else {
+                    roots.iter().rev().copied().collect()
+                };
                 let mut changed = false;
                 let mut valid = true;
                 for id in ordered {

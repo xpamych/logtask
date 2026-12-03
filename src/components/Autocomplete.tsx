@@ -5,8 +5,9 @@ import { AutocompleteController } from "~/lib/autocomplete";
 import type { AutocompleteItem } from "~/lib/autocomplete";
 
 export function createAutocomplete(
-  onAccept: (result: { text: string; caret: number }) => void,
+  onAccept: (result: { text: string; caret: number; sourceUuid?: string }) => void,
   onError: (message: string) => void,
+  editingUuid?: () => string,
 ) {
   const [version, setVersion] = createSignal(0);
   const update = () => setVersion((value) => value + 1);
@@ -16,8 +17,8 @@ export function createAutocomplete(
       return (await pageList()).filter((name) => name.toLowerCase().includes(lower));
     },
     searchBlocks: async (query) =>
-      (await blockRefsSearch(query, 6)).map((hit) => ({ id: hit.uuid, text: hit.text, page: hit.page })), 
-    createRef: blockRefCreate,
+      (await blockRefsSearch(query, 6)).map((hit) => ({ id: hit.uuid, text: hit.text, page: hit.page })),
+    createRef: (uuid) => blockRefCreate(uuid, editingUuid?.()),
     onAccept,
     onError,
   });

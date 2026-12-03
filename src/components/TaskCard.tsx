@@ -79,6 +79,7 @@ export function TaskCard(props: {
   task: TaskDto;
   onOpenPage?: (name: string, uuid?: string) => void;
   draggable?: boolean;
+  deferred?: boolean;
   /** развёрнутый вид (подборки): + таблица свойств блока */
   detailed?: boolean;
   selected?: boolean;
@@ -105,7 +106,11 @@ export function TaskCard(props: {
   const [pasteError, setPasteError] = createSignal<string | null>(null);
   const [pasteBusy, setPasteBusy] = createSignal(false);
   const autocomplete = createAutocomplete(
-    ({ text, caret }) => {
+    ({ text, caret, sourceUuid }) => {
+      if (sourceUuid) {
+        if (editingBlock() === t.uuid) setEditingBlock(sourceUuid);
+        setT("uuid", sourceUuid);
+      }
       setDraft(text);
       queueMicrotask(() => {
         if (!editorView) return;
@@ -114,6 +119,7 @@ export function TaskCard(props: {
       });
     },
     setPasteError,
+    () => t.uuid,
   );
 
   const onImagePaste = async (e: ClipboardEvent) => {
@@ -339,6 +345,7 @@ export function TaskCard(props: {
         "task-prio-b": t.priority === "[#B]",
         "task-selected": props.selected,
         "task-context": t.context,
+        "task-card-deferred": props.deferred && !editing(),
       }}
       title={editing() ? undefined : t.content}
       onClick={props.onSelect}

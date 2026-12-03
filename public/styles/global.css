@@ -1064,6 +1064,11 @@ button.backlink:hover {
   cursor: pointer;
 }
 
+.task-card-deferred {
+  content-visibility: auto;
+  contain-intrinsic-size: auto none auto 80px;
+}
+
 .task-card:hover {
   background: var(--bg-alt);
 }

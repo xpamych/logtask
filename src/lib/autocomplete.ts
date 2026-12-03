@@ -9,8 +9,8 @@ export interface AutocompleteItem {
 interface AutocompleteOptions {
   searchPages: (query: string) => Promise<string[]>;
   searchBlocks: (query: string) => Promise<AutocompleteItem[]>;
-  createRef: (uuid: string) => Promise<{ ref: string; uuid: string }>;
-  onAccept: (result: { text: string; caret: number }) => void;
+  createRef: (uuid: string) => Promise<{ ref: string; uuid: string; sourceUuid?: string }>;
+  onAccept: (result: { text: string; caret: number; sourceUuid?: string }) => void;
   onError: (message: string) => void;
   debounceMs?: number;
 }
@@ -91,12 +91,16 @@ export class AutocompleteController {
     this.accepting = true;
     this.close();
     try {
+      let sourceUuid: string | undefined;
       const replacement = context.kind === "page"
         ? `[[${item.text}]]`
-        : (await this.options.createRef(item.id)).ref;
+        : await this.options.createRef(item.id).then((created) => {
+            sourceUuid = created.sourceUuid;
+            return created.ref;
+          });
       if (epoch !== this.epoch || text !== this.text) return;
       const result = completeAutocomplete(text, context, replacement);
-      this.options.onAccept(result);
+      this.options.onAccept({ ...result, ...(sourceUuid ? { sourceUuid } : {}) });
     } catch (error) {
       if (epoch === this.epoch) {
         this.options.onError(error instanceof Error ? error.message : String(error));

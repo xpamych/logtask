@@ -7,7 +7,12 @@ pub fn graph_name(root: &Path) -> std::io::Result<String> {
         .and_then(|name| name.to_str())
         .filter(|name| !name.is_empty())
         .map(str::to_string)
-        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, "не удалось определить имя графа"))
+        .ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "не удалось определить имя графа",
+            )
+        })
 }
 
 pub fn canonical_page_name(root: &Path, local: &str) -> std::io::Result<String> {
@@ -37,7 +42,10 @@ pub fn validate_relative_path(path: &str, allow_empty: bool) -> std::io::Result<
         return Ok(PathBuf::new());
     }
     let parsed = PathBuf::from(path);
-    if parsed.components().any(|component| !matches!(component, Component::Normal(_))) {
+    if parsed
+        .components()
+        .any(|component| !matches!(component, Component::Normal(_)))
+    {
         return Err(invalid());
     }
     Ok(parsed)

@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use super::index::IndexStats;
 use super::model::{Graph, PageKind};
 
-const FORMAT_VERSION: u32 = 4;
+const FORMAT_VERSION: u32 = 5;
 const CACHE_REL_PATH: &str = ".logtask/index-cache.bin";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -17,6 +17,7 @@ pub(crate) struct FileStamp {
     path: PathBuf,
     size: u64,
     mtime: Option<SystemTime>,
+    content_hash: u64,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -115,10 +116,12 @@ pub(crate) fn manifest(root: &Path) -> Option<Vec<FileStamp>> {
                 }
             }
             let metadata = std::fs::metadata(&path).ok()?;
+            let text = std::fs::read_to_string(&path).ok()?;
             files.push(FileStamp {
                 path: path.strip_prefix(root).ok()?.to_path_buf(),
                 size: metadata.len(),
                 mtime: metadata.modified().ok(),
+                content_hash: super::model::content_hash(&text),
             });
         }
     }

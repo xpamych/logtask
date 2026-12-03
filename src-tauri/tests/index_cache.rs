@@ -112,6 +112,28 @@ fn nested_file_addition_invalidates_cache() {
 }
 
 #[test]
+fn same_size_and_mtime_with_different_content_invalidates_cache() {
+    let fixture = TestGraph::new("same-size-mtime");
+    let path = fixture.root.join("pages/Пример.md");
+    fixture.write("pages/Пример.md", "- old\n");
+    let mut first = Graph::default();
+    first.index_dir(&fixture.root).unwrap();
+    let mtime = fs::metadata(&path).unwrap().modified().unwrap();
+
+    fs::write(&path, "- new\n").unwrap();
+    fs::File::options()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_times(fs::FileTimes::new().set_modified(mtime))
+        .unwrap();
+
+    let mut second = Graph::default();
+    second.index_dir(&fixture.root).unwrap();
+    assert_eq!(serialized(&second, "Пример"), "- new\n");
+}
+
+#[test]
 fn corrupted_cache_falls_back_to_markdown() {
     let fixture = TestGraph::new("corrupted");
     fixture.write("pages/Пример.md", "- из markdown\n");

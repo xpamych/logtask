@@ -6,7 +6,7 @@ const ID = "019a2f10-7c3e-7c21-9f4a-3fd6c6e1a812";
 const block = (uuid: string, text: string): AutocompleteItem => ({ id: uuid, text, page: "Журнал" });
 
 function fixture(overrides: Record<string, unknown> = {}) {
-  const accepted: { text: string; caret: number }[] = [];
+  const accepted: { text: string; caret: number; sourceUuid?: string }[] = [];
   const errors: string[] = [];
   const controller = new AutocompleteController({
     searchPages: async () => ["Alpha", "Beta"],
@@ -48,6 +48,15 @@ test("block autocomplete создаёт постоянный ref до встав
   await controller.onKeyDown({ key: "Tab", preventDefault() {} });
   assert.deepEqual(events, ["create:one", "accept"]);
   assert.equal(accepted[0].text, `((${ID}))`);
+});
+
+test("block autocomplete возвращает новый UUID редактируемого блока", async () => {
+  const { controller, accepted } = fixture({
+    createRef: async () => ({ ref: `((${ID}))`, uuid: "fresh-target", sourceUuid: "fresh-source" }),
+  });
+  await controller.onInput("((перв", 6);
+  await controller.accept(controller.items[0]);
+  assert.equal(accepted[0].sourceUuid, "fresh-source");
 });
 
 test("пустой block query не вызывает IPC", async () => {

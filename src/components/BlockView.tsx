@@ -71,7 +71,11 @@ export function BlockView(props: {
   const [pasteError, setPasteError] = createSignal<string | null>(null);
   const [pasteBusy, setPasteBusy] = createSignal(false);
   const autocomplete = createAutocomplete(
-    ({ text, caret }) => {
+    ({ text, caret, sourceUuid }) => {
+      if (sourceUuid) {
+        if (editingBlock() === b.uuid) setEditingBlock(sourceUuid);
+        setB("uuid", sourceUuid);
+      }
       setDraft(text);
       queueMicrotask(() => {
         if (!editorView) return;
@@ -80,6 +84,7 @@ export function BlockView(props: {
       });
     },
     setPasteError,
+    () => b.uuid,
   );
 
   const onImagePaste = async (e: ClipboardEvent) => {

@@ -3,8 +3,7 @@ use std::path::{Path, PathBuf};
 
 use logtask_lib::core::model::Graph;
 use logtask_lib::core::page_names::{
-    canonical_page_name, graph_name, local_page_name, resolve_local_page_name,
-    stored_page_name,
+    canonical_page_name, graph_name, local_page_name, resolve_local_page_name, stored_page_name,
 };
 
 struct Fixture {
@@ -72,8 +71,14 @@ fn creates_nested_pages_and_lists_empty_directories() {
     );
 
     for invalid in ["/tmp/x", "../x", "a//b", "a\\b", "a/./b"] {
-        assert!(Graph::create_page_file(invalid, &fixture.root).is_err(), "{invalid}");
-        assert!(Graph::create_page_directory(invalid, &fixture.root).is_err(), "{invalid}");
+        assert!(
+            Graph::create_page_file(invalid, &fixture.root).is_err(),
+            "{invalid}"
+        );
+        assert!(
+            Graph::create_page_directory(invalid, &fixture.root).is_err(),
+            "{invalid}"
+        );
     }
 }
 
@@ -131,10 +136,22 @@ fn stored_names_become_canonical_without_guessing_missing_pages() {
     let mut graph = Graph::default();
     graph.index_dir(&fixture.root).unwrap();
 
-    assert_eq!(stored_page_name(&graph, &fixture.root, "A", false), "Заметки/A");
-    assert_eq!(stored_page_name(&graph, &fixture.root, "Заметки/A", false), "Заметки/A");
-    assert_eq!(stored_page_name(&graph, &fixture.root, "Missing", false), "Missing");
-    assert_eq!(stored_page_name(&graph, &fixture.root, "Repo/", true), "Заметки/Repo/");
+    assert_eq!(
+        stored_page_name(&graph, &fixture.root, "A", false),
+        "Заметки/A"
+    );
+    assert_eq!(
+        stored_page_name(&graph, &fixture.root, "Заметки/A", false),
+        "Заметки/A"
+    );
+    assert_eq!(
+        stored_page_name(&graph, &fixture.root, "Missing", false),
+        "Missing"
+    );
+    assert_eq!(
+        stored_page_name(&graph, &fixture.root, "Repo/", true),
+        "Заметки/Repo/"
+    );
 }
 
 #[test]

@@ -5,6 +5,11 @@ use std::path::PathBuf;
 use crate::core::model::Graph;
 use parking_lot::{Mutex, RwLock};
 
+pub struct EditSnapshot {
+    pub graph: Graph,
+    pub expected: std::collections::HashMap<String, Option<String>>,
+}
+
 pub struct AppState {
     pub graph: RwLock<Option<Graph>>,
     pub root: RwLock<Option<PathBuf>>,
@@ -27,8 +32,8 @@ pub struct AppState {
     /// кэш заголовков веб-страниц (url → <title>)
     pub webtitles: RwLock<std::collections::HashMap<String, String>>,
     /// снимки графа для отмены операций редактора; только в памяти
-    pub edit_history: Mutex<Vec<Graph>>,
-    pub edit_redo: Mutex<Vec<Graph>>,
+    pub edit_history: Mutex<Vec<EditSnapshot>>,
+    pub edit_redo: Mutex<Vec<EditSnapshot>>,
 }
 
 impl Default for AppState {

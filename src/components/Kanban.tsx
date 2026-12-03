@@ -202,9 +202,10 @@ export function Kanban(props: {
             </header>
             <div class="kanban-body">
               <For each={col.tasks.slice(0, limit())}>
-                {(task) => (
+                {(task, index) => (
                   <TaskCard
                     task={task}
+                    deferred={index() >= 20}
                     selected={selectedTaskUuid() === task.uuid}
                     onSelect={() => setSelectedTaskUuid(task.uuid)}
                     draggable

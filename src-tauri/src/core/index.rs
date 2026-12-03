@@ -197,14 +197,16 @@ impl Graph {
         for (id, block) in &self.blocks {
             for link in &block.links {
                 let target = match link {
-                    LinkTarget::Page(target) | LinkTarget::Tag(target) => super::page_names::local_page_name(root, target)
-                        .filter(|local| {
-                            target == local
-                                || self.pages.contains_key(local)
-                                || super::page_names::graph_name(root)
-                                    .is_ok_and(|graph| target.starts_with(&format!("{graph}/")))
-                        })
-                        .unwrap_or_else(|| target.clone()),
+                    LinkTarget::Page(target) | LinkTarget::Tag(target) => {
+                        super::page_names::local_page_name(root, target)
+                            .filter(|local| {
+                                target == local
+                                    || self.pages.contains_key(local)
+                                    || super::page_names::graph_name(root)
+                                        .is_ok_and(|graph| target.starts_with(&format!("{graph}/")))
+                            })
+                            .unwrap_or_else(|| target.clone())
+                    }
                     LinkTarget::Block(raw) => {
                         if let Ok(target) = Uuid::parse_str(raw) {
                             self.block_backlinks
@@ -254,7 +256,14 @@ impl Graph {
     /// (заменяет блоки страницы и перестраивает обратные ссылки).
     /// Используется и после успешной записи, и для восстановления памяти
     /// после неудачной (чтобы граф не расходился с файлом).
-    fn reload_page(&mut self, name: &str, kind: PageKind, abs: &Path, root: &Path, rel_path: Option<PathBuf>) {
+    fn reload_page(
+        &mut self,
+        name: &str,
+        kind: PageKind,
+        abs: &Path,
+        root: &Path,
+        rel_path: Option<PathBuf>,
+    ) {
         if let Some(page) = self.pages.get(name) {
             let old_order = page.order.clone();
             for old in old_order {
@@ -382,7 +391,10 @@ impl Graph {
             ));
         }
         let relative = super::page_names::validate_relative_path(name, false)?;
-        let parent = relative.parent().unwrap_or_else(|| Path::new("")).to_path_buf();
+        let parent = relative
+            .parent()
+            .unwrap_or_else(|| Path::new(""))
+            .to_path_buf();
         let abs = root.join("pages").join(relative).with_extension("md");
         create_safe_pages_directory(root, &parent)?;
         OpenOptions::new()
@@ -722,7 +734,9 @@ impl Graph {
                 prev.raw.trailing.pop();
             }
             let empty = line.trim().is_empty()
-                && cur_trailing.iter().all(|item| matches!(item, Trailing::Blank));
+                && cur_trailing
+                    .iter()
+                    .all(|item| matches!(item, Trailing::Blank));
             if !empty {
                 let text = if line.starts_with("- ") {
                     format!("\\{line}")
@@ -1143,8 +1157,13 @@ impl Graph {
         self.blocks.get_mut(id).expect("блок").set_source(before);
 
         // новый блок-сосед с текстом после курсора
-        let mut nb = super::serializer::new_block(String::new(), if as_child { indent + 1 } else { indent });
-        nb.raw.indent_str = if as_child { format!("{indent_str}\t") } else { indent_str };
+        let mut nb =
+            super::serializer::new_block(String::new(), if as_child { indent + 1 } else { indent });
+        nb.raw.indent_str = if as_child {
+            format!("{indent_str}\t")
+        } else {
+            indent_str
+        };
         nb.status = None;
         nb.raw.marker_str = String::new();
         nb.set_source(after);
@@ -1156,19 +1175,23 @@ impl Graph {
         // развёрнутый родитель получает новый первый дочерний блок;
         // в остальных случаях создаётся сосед сразу после текущего
         if as_child {
-            self.blocks.get_mut(id).expect("parent").children.insert(0, new_id);
+            self.blocks
+                .get_mut(id)
+                .expect("parent")
+                .children
+                .insert(0, new_id);
         } else {
             match parent {
-            Some(p) => {
-                let ch = &mut self.blocks.get_mut(&p).expect("parent").children;
-                let i = ch.iter().position(|x| x == id).expect("блок у родителя");
-                ch.insert(i + 1, new_id);
-            }
-            None => {
-                let roots = &mut self.pages.get_mut(&page_name).expect("page").roots;
-                let i = roots.iter().position(|x| x == id).expect("блок в roots");
-                roots.insert(i + 1, new_id);
-            }
+                Some(p) => {
+                    let ch = &mut self.blocks.get_mut(&p).expect("parent").children;
+                    let i = ch.iter().position(|x| x == id).expect("блок у родителя");
+                    ch.insert(i + 1, new_id);
+                }
+                None => {
+                    let roots = &mut self.pages.get_mut(&page_name).expect("page").roots;
+                    let i = roots.iter().position(|x| x == id).expect("блок в roots");
+                    roots.insert(i + 1, new_id);
+                }
             }
         }
 
@@ -1476,7 +1499,11 @@ fn collect_page_directories(
             continue;
         }
         let path = entry.path();
-        if let Some(relative) = path.strip_prefix(root).ok().and_then(super::page_names::path_to_slashes) {
+        if let Some(relative) = path
+            .strip_prefix(root)
+            .ok()
+            .and_then(super::page_names::path_to_slashes)
+        {
             output.push(relative);
         }
         collect_page_directories(root, &path, output)?;

@@ -80,9 +80,8 @@ pub fn spawn_for_current(app: &AppHandle) -> Result<(), String> {
                 for path in event.paths {
                     let in_pages = path.starts_with(watch_root.join("pages"));
                     let is_markdown = path.extension().is_some_and(|ext| ext == "md");
-                    let possible_directory = in_pages
-                        && path.extension().is_none()
-                        && (path.is_dir() || !path.exists());
+                    let possible_directory =
+                        in_pages && path.extension().is_none() && (path.is_dir() || !path.exists());
                     if is_markdown || possible_directory {
                         let _ = tx_event.send(path);
                     }

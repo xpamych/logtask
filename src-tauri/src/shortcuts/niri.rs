@@ -45,9 +45,18 @@ fn write_config_to(executable: &Path, path: &Path) -> Result<PathBuf, String> {
     Ok(path.to_path_buf())
 }
 
+fn shortcut_executable(current: &Path, appimage: Option<&std::ffi::OsStr>) -> PathBuf {
+    appimage
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .filter(|path| path.is_file())
+        .unwrap_or_else(|| current.to_path_buf())
+}
+
 pub fn write_niri_config() -> Result<PathBuf, String> {
-    let executable = std::env::current_exe()
+    let current = std::env::current_exe()
         .map_err(|error| format!("не удалось определить путь Logtask: {error}"))?;
+    let executable = shortcut_executable(&current, std::env::var_os("APPIMAGE").as_deref());
     let home = std::env::var_os("HOME").ok_or_else(|| "HOME не задан".to_string())?;
     let path = PathBuf::from(home).join(".config/niri").join("logtask.kdl");
     write_config_to(&executable, &path)
@@ -59,7 +68,7 @@ pub fn niri_include() -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use super::{niri_include, render_config, write_config_to};
+    use super::{niri_include, render_config, shortcut_executable, write_config_to};
     use std::path::{Path, PathBuf};
     use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -104,6 +113,22 @@ mod tests {
         assert!(config.contains("spawn \"/opt/Log task/logtask\" \"--shortcut\" \"new-task\";"));
         assert!(!main_config.exists());
 
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn appimage_path_replaces_temporary_mount_executable() {
+        let dir = temporary_dir("appimage");
+        std::fs::create_dir_all(&dir).unwrap();
+        let appimage = dir.join("Logtask.AppImage");
+        std::fs::write(&appimage, "").unwrap();
+
+        let executable = shortcut_executable(
+            Path::new("/tmp/.mount_logtask/usr/bin/logtask"),
+            Some(appimage.as_os_str()),
+        );
+
+        assert_eq!(executable, appimage);
         std::fs::remove_dir_all(dir).unwrap();
     }
 

@@ -330,8 +330,10 @@ pub fn follow_link(
     let root = state.root.read().clone().ok_or("граф не загружен")?;
     let graph = state.graph.read();
     let graph = graph.as_ref().ok_or("граф не загружен")?;
-    Ok(crate::core::page_names::resolve_local_page_name(graph, &root, &target)
-        .and_then(|local| page_get_impl(graph, &root, &local).ok()))
+    Ok(
+        crate::core::page_names::resolve_local_page_name(graph, &root, &target)
+            .and_then(|local| page_get_impl(graph, &root, &local).ok()),
+    )
 }
 
 /// Поиск по блокам и страницам
@@ -453,18 +455,42 @@ pub fn block_refs_search(
 pub struct BlockRefCreatedDto {
     pub r#ref: String,
     pub uuid: String,
+    pub source_uuid: Option<String>,
+}
+
+fn editing_block_location(graph: &Graph, uuid: uuid::Uuid) -> Result<(String, usize), String> {
+    let page = graph
+        .block_page
+        .get(&uuid)
+        .ok_or("редактируемый блок не найден в графе")?;
+    let position = graph.pages[page]
+        .order
+        .iter()
+        .position(|id| *id == uuid)
+        .ok_or("редактируемый блок не найден на странице")?;
+    Ok((page.clone(), position))
 }
 
 /// Возвращает ((uuid)), при необходимости сохраняя постоянный id:: в блоке.
 #[tauri::command]
 pub async fn block_ref_create(
     uuid: String,
+    editing_uuid: Option<String>,
     app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
 ) -> Result<BlockRefCreatedDto, String> {
     let root = state.root.read().clone();
     let root = root.ok_or("граф не загружен")?;
     let id = uuid::Uuid::parse_str(&uuid).map_err(|e| format!("невалидный uuid: {e}"))?;
+    let editing_location = editing_uuid
+        .map(|value| {
+            let editing = uuid::Uuid::parse_str(&value)
+                .map_err(|e| format!("невалидный uuid редактируемого блока: {e}"))?;
+            let graph = state.graph.read();
+            let graph = graph.as_ref().ok_or("граф не загружен")?;
+            editing_block_location(graph, editing)
+        })
+        .transpose()?;
     let ensured = {
         let mut graph = state.graph.write();
         let graph = graph.as_mut().ok_or("граф не загружен")?;
@@ -474,11 +500,15 @@ pub async fn block_ref_create(
         crate::watcher::reindex_and_emit(&app);
         reindexed_block_uuid(&state, &ensured.page, ensured.position)?
     } else {
-        uuid
+        uuid.clone()
     };
+    let source_uuid = editing_location
+        .map(|(page, position)| reindexed_block_uuid(&state, &page, position))
+        .transpose()?;
     Ok(BlockRefCreatedDto {
         r#ref: format!("(({}))", ensured.persisted_id),
         uuid: current_uuid,
+        source_uuid,
     })
 }
 
@@ -1175,7 +1205,9 @@ fn canonicalize_query(
         } else {
             let canonical = current
                 .split(',')
-                .map(|name| crate::core::page_names::stored_page_name(graph, root, name.trim(), false))
+                .map(|name| {
+                    crate::core::page_names::stored_page_name(graph, root, name.trim(), false)
+                })
                 .collect::<Vec<_>>()
                 .join(",");
             changed |= canonical != *current;
@@ -1186,21 +1218,22 @@ fn canonicalize_query(
 }
 
 fn localize_query(root: &std::path::Path, query: &mut crate::core::query::SavedQuery) {
-    for value in [
+    for current in [
         &mut query.filter.page,
         &mut query.filter.page_prefix,
         &mut query.filter.exclude_page,
-    ] {
-        if let Some(current) = value {
-            *current = current
-                .split(',')
-                .map(|name| {
-                    crate::core::page_names::local_page_name(root, name.trim())
-                        .unwrap_or_else(|| name.trim().to_string())
-                })
-                .collect::<Vec<_>>()
-                .join(",");
-        }
+    ]
+    .into_iter()
+    .flatten()
+    {
+        *current = current
+            .split(',')
+            .map(|name| {
+                crate::core::page_names::local_page_name(root, name.trim())
+                    .unwrap_or_else(|| name.trim().to_string())
+            })
+            .collect::<Vec<_>>()
+            .join(",");
     }
 }
 
@@ -1221,12 +1254,15 @@ pub fn queries_list(
                     serde_json::from_str(&text).map_err(|e| format!("queries.json: {e}"))?;
                 let graph = state.graph.read();
                 let graph = graph.as_ref().ok_or("граф не загружен")?;
-                let changed = queries
-                    .iter_mut()
-                    .fold(false, |changed, query| canonicalize_query(graph, &root, query) || changed);
+                let mut changed = false;
+                for query in &mut queries {
+                    changed |= canonicalize_query(graph, &root, query);
+                }
                 if changed {
-                    let migrated = serde_json::to_string_pretty(&queries).map_err(|e| e.to_string())?;
-                    crate::core::fswrite::atomic_write(&path, &migrated).map_err(|e| e.to_string())?;
+                    let migrated =
+                        serde_json::to_string_pretty(&queries).map_err(|e| e.to_string())?;
+                    crate::core::fswrite::atomic_write(&path, &migrated)
+                        .map_err(|e| e.to_string())?;
                 }
                 Ok(queries)
             }
@@ -1380,13 +1416,96 @@ fn edit_snapshot(state: &AppState) -> Option<crate::core::model::Graph> {
     state.graph.read().clone()
 }
 
+fn page_source(graph: &crate::core::model::Graph, name: &str) -> Option<String> {
+    graph
+        .pages
+        .get(name)
+        .map(|page| crate::core::serializer::serialize_page(page, &graph.blocks))
+}
+
+fn edit_page_changes(
+    before: Option<&crate::core::model::Graph>,
+    after: &crate::core::model::Graph,
+) -> std::collections::HashMap<String, Option<String>> {
+    let names: std::collections::HashSet<String> = before
+        .into_iter()
+        .flat_map(|graph| graph.pages.keys().cloned())
+        .chain(after.pages.keys().cloned())
+        .collect();
+    names
+        .into_iter()
+        .filter_map(|name| {
+            let previous = before.and_then(|graph| page_source(graph, &name));
+            let current = page_source(after, &name);
+            (previous != current).then_some((name, current))
+        })
+        .collect()
+}
+
+fn edit_restore_reverse_changes(
+    current: &crate::core::model::Graph,
+    expected: &std::collections::HashMap<String, Option<String>>,
+) -> std::collections::HashMap<String, Option<String>> {
+    expected
+        .keys()
+        .map(|name| (name.clone(), page_source(current, name)))
+        .collect()
+}
+
 fn push_edit_snapshot(state: &AppState, snapshot: Option<crate::core::model::Graph>) {
-    let Some(snapshot) = snapshot else { return };
+    let Some(graph) = snapshot else { return };
+    let Some(current) = edit_snapshot(state) else {
+        return;
+    };
+    let expected = edit_page_changes(Some(&graph), &current);
+    if expected.is_empty() {
+        return;
+    }
     let mut history = state.edit_history.lock();
-    if history.len() >= 50 { history.remove(0); }
-    history.push(snapshot);
+    if history.len() >= 50 {
+        history.remove(0);
+    }
+    history.push(crate::state::EditSnapshot { graph, expected });
     drop(history);
     state.edit_redo.lock().clear();
+}
+
+fn plan_edit_restore(
+    current: &crate::core::model::Graph,
+    target: &crate::core::model::Graph,
+    expected: &std::collections::HashMap<String, Option<String>>,
+    root: &std::path::Path,
+) -> Result<Vec<(std::path::PathBuf, String)>, String> {
+    let mut changed = Vec::new();
+    for (name, expected_source) in expected {
+        if page_source(current, name) != *expected_source {
+            return Err("страница изменена после операции — отмена остановлена".into());
+        }
+        let after = page_source(target, name);
+        if current.pages.contains_key(name) != target.pages.contains_key(name) {
+            return Err("отмена создания или удаления страницы пока не поддерживается".into());
+        }
+        let page = current
+            .pages
+            .get(name)
+            .or_else(|| target.pages.get(name))
+            .unwrap();
+        let rel = page
+            .path
+            .clone()
+            .unwrap_or_else(|| crate::core::index::default_rel_path(&page.name, page.kind));
+        let abs = root.join(rel);
+        if let Some(known) = current.pages.get(name).and_then(|page| page.mtime) {
+            let actual = std::fs::metadata(&abs)
+                .and_then(|meta| meta.modified())
+                .map_err(|e| format!("проверка файла: {e}"))?;
+            if actual != known {
+                return Err("файл изменён другим приложением — отмена остановлена".into());
+            }
+        }
+        changed.push((abs, after.unwrap_or_default()));
+    }
+    Ok(changed)
 }
 
 fn restore_edit_snapshot(
@@ -1395,44 +1514,47 @@ fn restore_edit_snapshot(
     undo: bool,
 ) -> Result<bool, String> {
     let current = state.graph.read().clone().ok_or("граф не загружен")?;
-    let target = if undo { state.edit_history.lock().pop() } else { state.edit_redo.lock().pop() };
-    let Some(target) = target else { return Ok(false) };
+    let target = if undo {
+        state.edit_history.lock().pop()
+    } else {
+        state.edit_redo.lock().pop()
+    };
+    let Some(target) = target else {
+        return Ok(false);
+    };
     let root = state.root.read().clone().ok_or("граф не загружен")?;
-    let names: std::collections::HashSet<String> = current.pages.keys().chain(target.pages.keys()).cloned().collect();
-    let mut changed = Vec::new();
-    for name in names {
-        let before = current.pages.get(&name).map(|page| crate::core::serializer::serialize_page(page, &current.blocks));
-        let after = target.pages.get(&name).map(|page| crate::core::serializer::serialize_page(page, &target.blocks));
-        if before == after { continue; }
-        let page = current.pages.get(&name).or_else(|| target.pages.get(&name)).unwrap();
-        if current.pages.contains_key(&name) != target.pages.contains_key(&name) {
-            return Err("отмена создания или удаления страницы пока не поддерживается".into());
-        }
-        let rel = page.path.clone().unwrap_or_else(|| crate::core::index::default_rel_path(&page.name, page.kind));
-        let abs = root.join(&rel);
-        if let Some(known) = current.pages.get(&name).and_then(|current_page| current_page.mtime) {
-            let actual = std::fs::metadata(&abs).and_then(|meta| meta.modified()).map_err(|e| format!("проверка файла: {e}"))?;
-            if actual != known {
-                return Err("файл изменён другим приложением — отмена остановлена".into());
-            }
-        }
-        changed.push((abs, after.unwrap_or_default()));
-    }
+    let opposite_expected = edit_restore_reverse_changes(&current, &target.expected);
+    let changed = plan_edit_restore(&current, &target.graph, &target.expected, &root)?;
     for (abs, text) in changed {
-        crate::core::fswrite::atomic_write(&abs, &text).map_err(|e| format!("ошибка отмены: {e}"))?;
+        crate::core::fswrite::atomic_write(&abs, &text)
+            .map_err(|e| format!("ошибка отмены: {e}"))?;
     }
-    if undo { state.edit_redo.lock().push(current); } else { state.edit_history.lock().push(current); }
+    let opposite = crate::state::EditSnapshot {
+        graph: current,
+        expected: opposite_expected,
+    };
+    if undo {
+        state.edit_redo.lock().push(opposite);
+    } else {
+        state.edit_history.lock().push(opposite);
+    }
     crate::watcher::reindex_and_emit(app);
     Ok(true)
 }
 
 #[tauri::command]
-pub async fn edit_undo(app: tauri::AppHandle, state: tauri::State<'_, AppState>) -> Result<bool, String> {
+pub async fn edit_undo(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+) -> Result<bool, String> {
     restore_edit_snapshot(&app, &state, true)
 }
 
 #[tauri::command]
-pub async fn edit_redo(app: tauri::AppHandle, state: tauri::State<'_, AppState>) -> Result<bool, String> {
+pub async fn edit_redo(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+) -> Result<bool, String> {
     restore_edit_snapshot(&app, &state, false)
 }
 
@@ -1493,14 +1615,21 @@ pub async fn blocks_batch_apply(
     let ids = parse_block_ids(&uuids)?;
     let operation = match operation {
         BlocksBatchOperationDto::Delete => crate::core::block_batch::BatchOperation::Delete,
-        BlocksBatchOperationDto::Move { direction } => crate::core::block_batch::BatchOperation::Move { direction },
-        BlocksBatchOperationDto::Indent { direction } => crate::core::block_batch::BatchOperation::Indent { direction },
+        BlocksBatchOperationDto::Move { direction } => {
+            crate::core::block_batch::BatchOperation::Move { direction }
+        }
+        BlocksBatchOperationDto::Indent { direction } => {
+            crate::core::block_batch::BatchOperation::Indent { direction }
+        }
     };
     let before = edit_snapshot(&state);
     let changed = {
         let mut graph = state.graph.write();
         let graph = graph.as_mut().ok_or("граф не загружен")?;
-        graph.apply_block_batch(&ids, operation, &root).map_err(|e| format!("ошибка записи: {e}"))?.is_some()
+        graph
+            .apply_block_batch(&ids, operation, &root)
+            .map_err(|e| format!("ошибка записи: {e}"))?
+            .is_some()
     };
     if changed {
         push_edit_snapshot(&state, before);
@@ -1688,7 +1817,7 @@ pub async fn block_split(
         } else {
             graph.split_block(&id, &before, &after, &root)
         }
-            .map_err(|e| format!("ошибка записи: {e}"))?
+        .map_err(|e| format!("ошибка записи: {e}"))?
     };
 
     let Some((page, pos)) = res else {
@@ -1899,7 +2028,8 @@ fn migrate_stored_settings(
     }
     for source in &mut settings.integrations.sources {
         if !source.page.is_empty() {
-            let canonical = crate::core::page_names::stored_page_name(graph, root, &source.page, false);
+            let canonical =
+                crate::core::page_names::stored_page_name(graph, root, &source.page, false);
             changed |= canonical != source.page;
             source.page = canonical;
         }
@@ -2731,8 +2861,8 @@ fn base64_encode(data: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        backlink_dtos, base64_encode, canonicalize_query, localize_query,
-        migrate_stored_settings, page_get_impl, prev_journals_slice, query_task_dtos, task_dto,
+        backlink_dtos, base64_encode, canonicalize_query, localize_query, migrate_stored_settings,
+        page_get_impl, prev_journals_slice, query_task_dtos, task_dto,
     };
 
     #[test]
@@ -2951,15 +3081,24 @@ mod tests {
             favorites: vec!["A".into(), "Missing".into()],
             ..Default::default()
         };
-        settings.integrations.sources.push(crate::sync::config::SourceConfig {
-            page: "A".into(),
-            ..Default::default()
-        });
+        settings
+            .integrations
+            .sources
+            .push(crate::sync::config::SourceConfig {
+                page: "A".into(),
+                ..Default::default()
+            });
 
         assert!(migrate_stored_settings(&graph, &dir, &mut settings));
         let graph_name = crate::core::page_names::graph_name(&dir).unwrap();
-        assert_eq!(settings.favorites, [format!("{graph_name}/A"), "Missing".to_string()]);
-        assert_eq!(settings.integrations.sources[0].page, format!("{graph_name}/A"));
+        assert_eq!(
+            settings.favorites,
+            [format!("{graph_name}/A"), "Missing".to_string()]
+        );
+        assert_eq!(
+            settings.integrations.sources[0].page,
+            format!("{graph_name}/A")
+        );
 
         let mut query = crate::core::query::SavedQuery {
             filter: crate::core::query::TaskFilter {
@@ -2985,7 +3124,11 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("pages")).unwrap();
         let target = "019a2f10-7c3e-7c21-9f4a-3fd6c6e1a812";
-        std::fs::write(dir.join("pages/Цель.md"), format!("- Исходный блок\n  id:: {target}\n")).unwrap();
+        std::fs::write(
+            dir.join("pages/Цель.md"),
+            format!("- Исходный блок\n  id:: {target}\n"),
+        )
+        .unwrap();
         std::fs::write(
             dir.join("pages/Источник.md"),
             format!("- Ссылка (({target})) и повтор (({target}))\n"),
@@ -3196,6 +3339,118 @@ mod tests {
 
         assert_eq!(actual, expected);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn editing_block_location_survives_block_ref_reindex() {
+        let dir = std::env::temp_dir().join("logtask_block_ref_editor_uuid_test");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("pages")).unwrap();
+        std::fs::write(dir.join("pages/Источник.md"), "- редактируемый\n").unwrap();
+        std::fs::write(dir.join("pages/Цель.md"), "- целевой\n").unwrap();
+        let mut graph = crate::core::model::Graph::default();
+        graph.index_dir(&dir).unwrap();
+        let editing = graph.pages["Источник"].order[0];
+        let target = graph.pages["Цель"].order[0];
+        let (page, position) = super::editing_block_location(&graph, editing).unwrap();
+
+        graph.ensure_block_ref(&dir, target).unwrap();
+        let mut reindexed = crate::core::model::Graph::default();
+        reindexed.index_dir(&dir).unwrap();
+        let fresh = reindexed.pages[&page].order[position];
+
+        assert_ne!(fresh, editing);
+        assert_eq!(reindexed.blocks[&fresh].content, "редактируемый");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn undo_ignores_external_changes_to_untouched_pages() {
+        let dir = std::env::temp_dir().join("logtask_undo_untouched_page_test");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("pages")).unwrap();
+        std::fs::write(dir.join("pages/A.md"), "- старый A\n").unwrap();
+        std::fs::write(dir.join("pages/B.md"), "- старый B\n").unwrap();
+        let mut before = crate::core::model::Graph::default();
+        before.index_dir(&dir).unwrap();
+        std::fs::write(dir.join("pages/A.md"), "- новый A\n").unwrap();
+        let mut after = crate::core::model::Graph::default();
+        after.index_dir(&dir).unwrap();
+        let expected = super::edit_page_changes(Some(&before), &after);
+        std::fs::write(dir.join("pages/B.md"), "- внешний B\n").unwrap();
+        let mut current = crate::core::model::Graph::default();
+        current.index_dir(&dir).unwrap();
+
+        let writes = super::plan_edit_restore(&current, &before, &expected, &dir).unwrap();
+
+        assert_eq!(writes.len(), 1);
+        assert_eq!(writes[0].0, dir.join("pages/A.md"));
+        assert_eq!(writes[0].1, "- старый A\n");
+        assert_eq!(
+            std::fs::read_to_string(dir.join("pages/B.md")).unwrap(),
+            "- внешний B\n"
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn redo_ignores_external_changes_after_undo() {
+        let dir = std::env::temp_dir().join("logtask_redo_untouched_page_test");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("pages")).unwrap();
+        std::fs::write(dir.join("pages/A.md"), "- старый A\n").unwrap();
+        std::fs::write(dir.join("pages/B.md"), "- старый B\n").unwrap();
+        let mut before = crate::core::model::Graph::default();
+        before.index_dir(&dir).unwrap();
+        std::fs::write(dir.join("pages/A.md"), "- новый A\n").unwrap();
+        let mut after = crate::core::model::Graph::default();
+        after.index_dir(&dir).unwrap();
+        let expected = super::edit_page_changes(Some(&before), &after);
+        let opposite = super::edit_restore_reverse_changes(&before, &expected);
+        std::fs::write(dir.join("pages/A.md"), "- старый A\n").unwrap();
+        std::fs::write(dir.join("pages/B.md"), "- внешний B\n").unwrap();
+        let mut current = crate::core::model::Graph::default();
+        current.index_dir(&dir).unwrap();
+
+        let writes = super::plan_edit_restore(&current, &after, &opposite, &dir).unwrap();
+
+        assert_eq!(writes.len(), 1);
+        assert_eq!(writes[0].0, dir.join("pages/A.md"));
+        assert_eq!(writes[0].1, "- новый A\n");
+        assert_eq!(
+            std::fs::read_to_string(dir.join("pages/B.md")).unwrap(),
+            "- внешний B\n"
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn undo_rejects_external_edit_with_restored_mtime() {
+        let dir = std::env::temp_dir().join("logtask_undo_same_mtime_test");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("pages")).unwrap();
+        let path = dir.join("pages/A.md");
+        std::fs::write(&path, "- старый A\n").unwrap();
+        let mut before = crate::core::model::Graph::default();
+        before.index_dir(&dir).unwrap();
+        std::fs::write(&path, "- новый A\n").unwrap();
+        let mut after = crate::core::model::Graph::default();
+        after.index_dir(&dir).unwrap();
+        let expected = super::edit_page_changes(Some(&before), &after);
+        let mtime = std::fs::metadata(&path).unwrap().modified().unwrap();
+        std::fs::write(&path, "- внешний\n").unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_times(std::fs::FileTimes::new().set_modified(mtime))
+            .unwrap();
+        let mut current = crate::core::model::Graph::default();
+        current.index_dir(&dir).unwrap();
+
+        assert!(super::plan_edit_restore(&current, &before, &expected, &dir).is_err());
+        assert_eq!(std::fs::read_to_string(path).unwrap(), "- внешний\n");
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

@@ -427,8 +427,8 @@ fn apply_merge(
 
 /// Создаёт файл страницы, если её ещё нет (пустой — наполнится задачами)
 fn ensure_page(graph: &mut Graph, root: &Path, name: &str) -> std::io::Result<()> {
-    let local = crate::core::page_names::local_page_name(root, name)
-        .unwrap_or_else(|| name.to_string());
+    let local =
+        crate::core::page_names::local_page_name(root, name).unwrap_or_else(|| name.to_string());
     let name = local.as_str();
     if graph.pages.contains_key(name) {
         return Ok(());
@@ -678,7 +678,8 @@ mod tests {
 
     #[test]
     fn ensure_page_accepts_canonical_name_without_duplicate() {
-        let root = std::env::temp_dir().join(format!("logtask-sync-canonical-{}", std::process::id()));
+        let root =
+            std::env::temp_dir().join(format!("logtask-sync-canonical-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("pages")).unwrap();
         std::fs::write(root.join("pages/PPDB - TODO.md"), "").unwrap();
