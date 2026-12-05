@@ -1,4 +1,4 @@
-mod commands;
+pub mod commands;
 pub mod config_edn;
 pub mod core;
 pub mod graph_layout;
@@ -124,6 +124,7 @@ pub fn run() {
             commands::block_split,
             commands::log_frontend,
             commands::block_create,
+            commands::clock_overview,
             commands::clock_start,
             commands::clock_stop,
             commands::settings_get,

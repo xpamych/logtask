@@ -123,7 +123,8 @@ Backlinks — обратный индекс `page-name → ссылающиес�
   поддеревьев одной страницы), `blocks_markdown_get` (clipboard Markdown),
   `clipboard_text_write` (нативная запись текста в системный буфер обмена),
   `edit_undo`/`edit_redo` (до 50 in-memory снимков операций редактора)
-- CLOCK: `clock_start`, `clock_stop`
+- CLOCK: `clock_overview` (активные и десять недавно остановленных задач),
+  `clock_start`, `clock_stop`
 - Интеграции: `integrations_states`, `integrations_set_secret`,
   `integrations_test`, `integrations_sync`
 - Настройки/прочее: `settings_get`, `settings_save`, `recent_graphs`,

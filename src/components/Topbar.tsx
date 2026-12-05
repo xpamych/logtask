@@ -1,6 +1,7 @@
 import { Show, createSignal, onMount } from "solid-js";
 import type { JSX } from "solid-js";
 import { SearchBar } from "~/components/SearchBar";
+import { ActiveClocks } from "~/components/ActiveClocks";
 import {
   IconArrowLeft,
   IconArrowRight,
@@ -18,7 +19,9 @@ type Win = import("@tauri-apps/api/window").Window;
 /** Верхняя полоса: кнопки панелей, поиск, управление окном (при выключенной
  * системной рамке). Полоса — drag-область окна. */
 export function Topbar(props: {
-  onOpenPage: (name: string) => void;
+  onOpenPage: (name: string, uuid?: string) => void;
+  refreshKey: number;
+  onError: (message: string) => void;
   sidebarCollapsed: boolean;
   panelCollapsed: boolean;
   onToggleSidebar: () => void;
@@ -81,6 +84,11 @@ export function Topbar(props: {
       >
         <IconRefresh />
       </button>
+      <ActiveClocks
+        refreshKey={props.refreshKey}
+        onOpenPage={(name, uuid) => props.onOpenPage(name, uuid)}
+        onError={props.onError}
+      />
       {/* контейнер поиска занимает всю ширину между кнопками — он тоже
           drag-область (сам input остаётся кликабельным: Tauri проверяет
           атрибут только на непосредственной цели mousedown) */}

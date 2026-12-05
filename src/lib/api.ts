@@ -429,6 +429,24 @@ export async function blockCreate(
   return invoke<string>("block_create", { page, content, marker });
 }
 
+export interface ClockTaskDto {
+  uuid: string;
+  page: string;
+  content: string;
+  startedAt: string | null;
+  endedAt: string | null;
+  total: string | null;
+}
+
+export interface ClockOverviewDto {
+  running: ClockTaskDto[];
+  recent: ClockTaskDto[];
+}
+
+export async function clockOverview(): Promise<ClockOverviewDto> {
+  return invoke<ClockOverviewDto>("clock_overview");
+}
+
 export async function clockStart(uuid: string): Promise<string> {
   return invoke<string>("clock_start", { uuid });
 }

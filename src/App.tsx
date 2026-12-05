@@ -849,6 +849,8 @@ const App: Component = () => {
           onHome={showHome}
           onSync={() => void runSync()}
           syncing={syncing()}
+          refreshKey={refreshKey()}
+          onError={showToast}
         />
         <div class="app" style={{ "grid-template-columns": gridCols() }}>
           <Show when={mobileLayout() && mobilePanel() !== null}>

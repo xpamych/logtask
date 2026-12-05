@@ -1957,6 +1957,59 @@ pub(crate) fn cleanup_empty_journals(root: &std::path::Path, graph: &Graph) -> b
     }
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClockTaskDto {
+    pub uuid: String,
+    pub page: String,
+    pub content: String,
+    pub started_at: Option<String>,
+    pub ended_at: Option<String>,
+    pub total: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClockOverviewDto {
+    pub running: Vec<ClockTaskDto>,
+    pub recent: Vec<ClockTaskDto>,
+}
+
+pub fn clock_overview_snapshot(graph: &Graph) -> ClockOverviewDto {
+    let mut running = Vec::new();
+    let mut recent = Vec::new();
+    for (id, block) in &graph.blocks {
+        if !block.is_task() {
+            continue;
+        }
+        let task = |started_at: Option<String>, ended_at: Option<String>| ClockTaskDto {
+            uuid: id.to_string(),
+            page: graph.page_of_block(id),
+            content: block.content.trim().to_string(),
+            started_at,
+            ended_at,
+            total: total_clock_duration(block),
+        };
+        if let Some(clock) = block.logbook.iter().rev().find(|clock| clock.end.is_none()) {
+            running.push(task(Some(clock.start.clone()), None));
+        } else if let Some(ended_at) = block.logbook.iter().filter_map(|clock| clock.end.as_ref()).max() {
+            recent.push(task(None, Some(ended_at.clone())));
+        }
+    }
+    running.sort_by(|a, b| b.started_at.cmp(&a.started_at).then_with(|| a.uuid.cmp(&b.uuid)));
+    recent.sort_by(|a, b| b.ended_at.cmp(&a.ended_at).then_with(|| a.uuid.cmp(&b.uuid)));
+    recent.truncate(10);
+    ClockOverviewDto { running, recent }
+}
+
+/// Возвращает активные часы и десять задач с последними остановками.
+#[tauri::command]
+pub async fn clock_overview(state: tauri::State<'_, AppState>) -> Result<ClockOverviewDto, String> {
+    let graph = state.graph.read();
+    let graph = graph.as_ref().ok_or("граф не загружен")?;
+    Ok(clock_overview_snapshot(graph))
+}
+
 /// Запускает CLOCK на задаче (если уже идёт — ничего не делает)
 #[tauri::command]
 pub async fn clock_start(
