@@ -49,6 +49,7 @@ import { isGraphNotChosen, loadGraphBootstrap } from "~/lib/startup";
 import { selectedTaskUuid } from "~/lib/taskNavigation";
 import { SettingsWriteQueue } from "~/lib/settingsQueue";
 import { canonicalRenameTarget, graphBaseName, resolveCrossGraphTarget } from "~/lib/crossGraph";
+import { pushRecentPage } from "~/lib/recentPages";
 
 const RECENT_PAGES_KEY = "logtask:recentPages";
 
@@ -354,12 +355,15 @@ const App: Component = () => {
     const root = summary()?.root;
     if (root) localStorage.setItem(`${RECENT_PAGES_KEY}:${root}`, JSON.stringify(list));
   };
+  const rememberRecentPage = (name: string) => {
+    const list = pushRecentPage(recentPages(), name);
+    setRecentPages(list);
+    saveRecentPages(list);
+  };
   const openPageLocal = (name: string, uuid?: string, preserveRight = false) => {
     navigate({ kind: "page", name }, preserveRight);
     setFocusUuid(uuid ?? null);
-    const list = [name, ...recentPages().filter((page) => page !== name)].slice(0, 10);
-    setRecentPages(list);
-    saveRecentPages(list);
+    rememberRecentPage(name);
   };
   const openPage = async (name: string, uuid?: string, preserveRight = false) => {
     if (!name) return;
@@ -391,7 +395,12 @@ const App: Component = () => {
     saveRecentPages(list);
   };
 
-  const showJournal = () => navigate({ kind: "journal" });
+  const showJournalDay = (name: string) => {
+    navigate({ kind: "journal" });
+    queueMicrotask(() => void journalTapeRef?.openDay(name));
+  };
+
+  const showJournal = () => showJournalDay(todayJournalName());
 
   const showTasksPage = () => navigate({ kind: "tasks" });
 
@@ -516,10 +525,10 @@ const App: Component = () => {
     onCleanup(() => window.removeEventListener("keydown", onKeyDown));
   });
 
-  // домашний вид из настроек: кнопка «⌂» и стартовый экран графа
+  // Стартовый вид при открытии графа.
   const homeViewOf = (s: Settings): View => homeViewFromSetting(s.homeView);
 
-  const showHome = () => navigate(homeViewOf(settings()));
+  const showHome = showJournal;
 
   const toggleFavorite = (name: string) => {
     const s = settings();
@@ -552,10 +561,7 @@ const App: Component = () => {
     openPage(newName);
   };
 
-  // страница удалена: чистим избранное и недавние, уходим на домашний вид
-  const deleteCurrentPage = () => {
-    const old = current();
-    if (!old) return;
+  const forgetDeletedPage = (old: string) => {
     const s = settings();
     if (s.favorites.includes(old)) {
       const next = { ...s, favorites: s.favorites.filter((f) => f !== old) };
@@ -563,11 +569,15 @@ const App: Component = () => {
       saveSettingsAuto(next, { immediate: true });
     }
     if (recentPages().includes(old)) {
-      const rec = recentPages().filter((r) => r !== old);
-      setRecentPages(rec);
-      saveRecentPages(rec);
+      removeRecentPage(old);
     }
-    showHome();
+    if (current() === old) navigate(homeViewOf(settings()));
+  };
+
+  const deleteCurrentPage = () => {
+    const old = current();
+    if (!old) return;
+    forgetDeletedPage(old);
   };
 
   // активный пункт навигации сайдбара
@@ -866,12 +876,11 @@ const App: Component = () => {
               showCalendar={settings().showCalendar}
               weekStart={settings().weekStart === 0 ? 0 : 1}
               refreshKey={refreshKey()}
-              onOpenDay={(name) => {
-                showJournal();
-                queueMicrotask(() => void journalTapeRef?.openDay(name));
-              }}
+              onOpenDay={showJournalDay}
               onOpenPage={openPage}
               onRemoveRecentPage={removeRecentPage}
+              onPageDeleted={forgetDeletedPage}
+              onError={showToast}
               onShowJournal={showJournal}
               onShowTasks={showTasksPage}
               onShowAllPages={showAllPagesView}
@@ -906,6 +915,8 @@ const App: Component = () => {
                                   onOpenPage={openPage}
                                   settings={settings()}
                                   onToast={showToast}
+                                  onDayEdited={rememberRecentPage}
+                                  onDayDeleted={forgetDeletedPage}
                                 />
                               }
                             >
@@ -961,6 +972,7 @@ const App: Component = () => {
                       onToggleFavorite={() => toggleFavorite(name())}
                       onRename={renameCurrentPage}
                       onDeleted={deleteCurrentPage}
+                      onEdited={rememberRecentPage}
                     />
                   )}
                 </Show>

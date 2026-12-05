@@ -37,6 +37,7 @@ export function PageView(props: {
   onRename?: (newName: string) => void;
   /** вызывается после удаления страницы (навигация прочь — забота родителя) */
   onDeleted?: () => void;
+  onEdited?: (name: string) => void;
 }): JSX.Element {
   const [page, setPage] = createSignal<PageDto | null>(null);
   const [backlinks, setBacklinks] = createSignal<BacklinkDto[]>([]);
@@ -174,8 +175,10 @@ export function PageView(props: {
   };
 
   const onStatusChange = async (uuid: string, marker: string): Promise<string> => {
+    const name = props.name;
     try {
       const freshUuid = await taskSetStatus(uuid, marker);
+      props.onEdited?.(name);
       guardedLoad();
       return freshUuid;
     } catch (e) {
@@ -185,8 +188,10 @@ export function PageView(props: {
   };
 
   const onDelete = async (uuid: string) => {
+    const name = props.name;
     try {
       await blockDelete(uuid);
+      props.onEdited?.(name);
       await load();
     } catch (e) {
       setError(String(e));
@@ -390,7 +395,10 @@ export function PageView(props: {
               containerId={p().name}
               blocks={p().blocks}
               onOpenPage={props.onOpenPage}
-              onChanged={guardedLoad}
+              onChanged={() => {
+                props.onEdited?.(p().name);
+                guardedLoad();
+              }}
               onStatusChange={onStatusChange}
               onDelete={onDelete}
               onNavigate={onBlockNavigate}
@@ -414,7 +422,10 @@ export function PageView(props: {
               <BlockComposer
                 page={props.name}
                 marker={null}
-                onCreated={load}
+                onCreated={() => {
+                  props.onEdited?.(p().name);
+                  return load();
+                }}
                 onClose={() => setComposing(false)}
                 onError={setError}
               />

@@ -4,12 +4,15 @@ import type { EditorView } from "@codemirror/view";
 import { assetSave, blockCreate, clipboardAssetSave } from "~/lib/api";
 import { pasteImage, waitForImagePaste } from "~/lib/pasteImage";
 import type { TextInputAdapter } from "~/lib/pasteImage";
+import { persistedSource } from "~/lib/text";
 import { Autocomplete, createAutocomplete } from "../Autocomplete";
 import { BlockEditor } from "./BlockEditor";
 
 export function BlockComposer(props: {
   page: string;
   marker: "TODO" | null;
+  closeOnSave?: boolean;
+  onDraftChange?: (text: string) => void;
   onCreated: () => void | Promise<void>;
   onClose: () => void;
   onError?: (message: string) => void;
@@ -18,6 +21,7 @@ export function BlockComposer(props: {
   const [pasteBusy, setPasteBusy] = createSignal(false);
   const [pasteError, setPasteError] = createSignal<string | null>(null);
   let editorView: EditorView | undefined;
+  let submitting = false;
   const inputAdapter: TextInputAdapter = {
     get value() { return editorView?.state.doc.toString() ?? draft(); },
     get selectionStart() { return editorView?.state.selection.main.from ?? 0; },
@@ -33,16 +37,19 @@ export function BlockComposer(props: {
   }, setPasteError);
 
   const submit = async (keepOpen: boolean) => {
-    const text = (editorView?.state.doc.toString() ?? draft()).trim();
-    if (!text) {
-      if (!keepOpen) props.onClose();
-      return;
-    }
-    if (editorView) await waitForImagePaste(inputAdapter);
+    if (submitting) return;
+    submitting = true;
+    const initialJournalEntry = props.closeOnSave;
     try {
-      await blockCreate(props.page, text, props.marker);
+      if (editorView) await waitForImagePaste(inputAdapter);
+      const text = (editorView?.state.doc.toString() ?? draft()).trim();
+      if (!text) {
+        if (!keepOpen) props.onClose();
+        return;
+      }
+      await blockCreate(props.page, initialJournalEntry ? persistedSource(text) : text, props.marker);
       await props.onCreated();
-      if (keepOpen && editorView) {
+      if (keepOpen && !initialJournalEntry && editorView) {
         setDraft("");
         editorView.dispatch({ changes: { from: 0, to: editorView.state.doc.length, insert: "" } });
         editorView.focus();
@@ -51,6 +58,8 @@ export function BlockComposer(props: {
       }
     } catch (error) {
       props.onError?.(String(error));
+    } finally {
+      submitting = false;
     }
   };
   const onPaste = async (event: ClipboardEvent) => {
@@ -79,6 +88,7 @@ export function BlockComposer(props: {
           mode="live"
           onDraft={(text) => {
             setDraft(text);
+            props.onDraftChange?.(text);
             void autocomplete.onInput(text, editorView?.state.selection.main.from ?? 0);
           }}
           onSave={() => void submit(false)}

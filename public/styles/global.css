@@ -57,7 +57,7 @@ body.theme-light {
 }
 
 .mini-calendar-header button:hover,
-.mini-calendar-day.available:hover {
+.mini-calendar-day:hover {
   background: var(--bg-alt);
 }
 
@@ -90,11 +90,6 @@ body.theme-light {
   opacity: 0.45;
 }
 
-.mini-calendar-day:disabled {
-  color: var(--fg-muted);
-  cursor: default;
-}
-
 .mini-calendar-day.available::after {
   content: "";
   position: absolute;
@@ -112,7 +107,8 @@ body.theme-light {
   outline-offset: -1px;
 }
 
-.mini-calendar-day.selected {
+.mini-calendar-day.selected,
+.mini-calendar-day.selected:hover {
   background: var(--accent);
   color: var(--bg-panel);
 }
@@ -587,6 +583,8 @@ body.panel-resizing {
   /* span на всю ширину строки: клик справа от короткого текста
      (заголовки) тоже открывает редактирование */
   display: block;
+  /* Даже у сохранённого пустого блока должна быть область для клика. */
+  min-height: 1lh;
 }
 
 .empty-bullet {
@@ -2792,6 +2790,15 @@ textarea.push-body {
   flex-direction: column;
   gap: 2px;
   padding: 4px;
+}
+
+.recent-page-menu {
+  margin: 0;
+  inset: auto;
+}
+
+.recent-page-menu:not(:popover-open) {
+  display: none;
 }
 
 .page-menu-item {

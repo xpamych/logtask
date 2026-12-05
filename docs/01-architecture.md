@@ -118,7 +118,7 @@ Backlinks — обратный индекс `page-name → ссылающиес�
 - Сохранённые запросы: `queries_list`, `queries_save`, `import_logseq_queries`
 - Правки: `task_set_status`, `task_set_quadrant`, `task_set_priority`,
   `block_update_text`, `block_delete`, `block_create` (при добавлении первой
-  записи создаёт отсутствующую обычную страницу), `block_set_prop`,
+  записи создаёт отсутствующую обычную страницу или журнал выбранного дня), `block_set_prop`,
   `blocks_batch_apply` (атомарные delete/move/indent/outdent выбранных
   поддеревьев одной страницы), `blocks_markdown_get` (clipboard Markdown),
   `clipboard_text_write` (нативная запись текста в системный буфер обмена),

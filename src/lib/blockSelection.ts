@@ -22,6 +22,26 @@ export interface BlockSelectionState {
   focusUuid: string;
 }
 
+type SelectionBlock = { uuid: string; indent: number; source: string; status: string | null };
+
+export function remapSelectionAfterSave(
+  selection: BlockSelectionState,
+  before: readonly SelectionBlock[],
+  after: readonly SelectionBlock[],
+  editedUuid: string,
+): BlockSelectionState | null {
+  // Запись текста пересоздаёт UUID. Переносим диапазон только если порядок
+  // и содержимое остальных блоков соответствуют снимку до записи.
+  if (before.length !== after.length || before.some((block, index) => {
+    const updated = after[index];
+    return block.indent !== updated.indent || block.status !== updated.status ||
+      (block.uuid !== editedUuid && block.source !== updated.source);
+  })) return null;
+  const anchor = after[before.findIndex((block) => block.uuid === selection.anchorUuid)];
+  const focus = after[before.findIndex((block) => block.uuid === selection.focusUuid)];
+  return anchor && focus ? { ...selection, anchorUuid: anchor.uuid, focusUuid: focus.uuid } : null;
+}
+
 export function selectBlock(
   _state: BlockSelectionState | null,
   containerId: string,

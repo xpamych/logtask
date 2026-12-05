@@ -75,7 +75,7 @@ export function SettingsPage(props: {
 
       <Show when={props.section === "general"}>
         <label class="settings-row">
-          <span class="settings-label">Домашняя страница</span>
+          <span class="settings-label">Вид при открытии графа</span>
           <select
             class="settings-select"
             value={props.settings.homeView}

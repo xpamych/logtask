@@ -51,6 +51,8 @@ export function BlockView(props: {
   onToggleFold?: () => void;
   onSelect?: (uuid: string, extend: boolean) => void;
   onBeginEdit?: () => void;
+  onExtendBlockSelection?: (uuid: string, direction: -1 | 1) => boolean;
+  onSaved?: (uuid: string) => void;
   treeActive?: boolean;
   deferred?: boolean;
 }): JSX.Element {
@@ -160,19 +162,25 @@ export function BlockView(props: {
 
   const save = async (currentText?: string) => {
     if (!canSaveBlock({ saving: saving(), editing: editing() })) return;
-    if (editorView) await waitForImagePaste(inputAdapter);
-    const text = (currentText ?? editorView?.state.doc.toString() ?? draft()).trim();
-    if (!text || text === editorSource(b.source).trim()) {
-      stopEdit();
-      return;
-    }
     setSaving(true);
     try {
+      if (editorView) await waitForImagePaste(inputAdapter);
+      const text = (currentText ?? editorView?.state.doc.toString() ?? draft()).trim();
+      if (!text || text === editorSource(b.source).trim()) {
+        stopEdit();
+        return;
+      }
       await blockUpdateText(b.uuid, persistedSource(text));
+      props.onSaved?.(b.uuid);
       stopEdit();
       props.onChanged?.();
     } catch (e) {
       console.error("ошибка сохранения:", e);
+      if (props.selected) {
+        props.onBeginEdit?.();
+        setPasteError(`Не удалось сохранить блок: ${String(e)}`);
+        editorView?.focus();
+      }
     } finally {
       setSaving(false);
     }
@@ -475,7 +483,7 @@ export function BlockView(props: {
               setDraft(text);
               void autocomplete.onInput(text, editorView?.state.selection.main.from ?? 0);
             }}
-            onSave={(text) => void save(text)}
+            onSave={() => void save()}
             onCancel={() => void cancel()}
             onSplit={(text, start, end) => void splitBlock(text, start, end)}
             onIndent={(out, at, text) => void moveIndent(out, at, text)}
@@ -485,15 +493,13 @@ export function BlockView(props: {
             }}
             onNavigate={(direction, text) => {
               if (props.onNavigate?.(b.uuid, direction)) {
-                const source = persistedSource(text);
-                setB("source", source);
-                setB("content", source.split("\n")[0].replace(/^\[#.\]\s*/, ""));
                 void save(text);
                 return true;
               }
               return false;
             }}
             onSelectAll={() => props.onSelectAll?.(b.uuid)}
+            onExtendBlockSelection={(direction) => props.onExtendBlockSelection?.(b.uuid, direction) ?? false}
             onPaste={(event) => void onImagePaste(event)}
             onKeyDown={(event) => {
               if (!autocomplete.open || !["ArrowDown", "ArrowUp", "Enter", "Tab", "Escape"].includes(event.key)) return false;

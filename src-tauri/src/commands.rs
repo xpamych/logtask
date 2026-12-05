@@ -1859,21 +1859,24 @@ pub async fn block_create(
         let Some(graph) = graph.as_mut() else {
             return Err("граф не загружен".into());
         };
-        graph
-            .ensure_page(&page, &root)
-            .map_err(|e| format!("ошибка создания страницы: {e}"))?;
-        let position = graph
-            .pages
-            .get(&page)
-            .map(|page| page.order.len())
-            .ok_or("страница не найдена")?;
-        let created = graph
-            .append_block(&page, &content, status, &root)
-            .map_err(|e| format!("ошибка записи: {e}"))?;
-        if created.is_none() {
-            return Err("страница не найдена".into());
+        if !graph.pages.contains_key(&page)
+            && crate::core::index::journal_name(std::path::Path::new(&page)).as_deref()
+                == Some(page.as_str())
+        {
+            Graph::create_journal_with_entry(&root, &page, &content, status)
+                .map_err(|e| format!("ошибка создания журнала: {e}"))?;
+            1 // После служебного заголовка журнала.
+        } else {
+            graph
+                .ensure_page(&page, &root)
+                .map_err(|e| format!("ошибка создания страницы: {e}"))?;
+            let position = graph.pages[&page].order.len();
+            graph
+                .append_block(&page, &content, status, &root)
+                .map_err(|e| format!("ошибка записи: {e}"))?
+                .ok_or("страница не найдена")?;
+            position
         }
-        position
     };
     crate::watcher::reindex_and_emit(&app);
     finish_created_block(&state, &page, position)

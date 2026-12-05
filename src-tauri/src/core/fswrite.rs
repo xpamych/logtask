@@ -25,15 +25,27 @@ pub fn atomic_write_bytes(path: &Path, data: &[u8]) -> std::io::Result<()> {
             }
             Ok(())
         },
-        |dir| {
-            #[cfg(unix)]
-            {
-                let d = File::open(dir)?;
-                d.sync_all()?;
-            }
-            Ok(())
-        },
+        sync_parent,
     )
+}
+
+/// Публикует полностью записанный файл, только если имя ещё свободно.
+pub fn atomic_create(path: &Path, text: &str) -> std::io::Result<()> {
+    write_and_publish(
+        path,
+        text.as_bytes(),
+        |tmp, target| {
+            std::fs::hard_link(tmp, target)?;
+            std::fs::remove_file(tmp)
+        },
+        sync_parent,
+    )
+}
+
+fn sync_parent(_dir: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    File::open(_dir)?.sync_all()?;
+    Ok(())
 }
 
 pub(crate) fn atomic_write_bytes_with_ops<F, G>(
@@ -46,6 +58,23 @@ where
     F: FnMut(&Path, &Path) -> std::io::Result<()>,
     G: FnOnce(&Path) -> std::io::Result<()>,
 {
+    write_and_publish(
+        path,
+        data,
+        |tmp, original| {
+            set_permissions(tmp, original)?;
+            std::fs::rename(tmp, original)
+        },
+        sync_dir,
+    )
+}
+
+fn write_and_publish(
+    path: &Path,
+    data: &[u8],
+    publish: impl FnOnce(&Path, &Path) -> std::io::Result<()>,
+    sync_dir: impl FnOnce(&Path) -> std::io::Result<()>,
+) -> std::io::Result<()> {
     let file_name = path
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -65,8 +94,7 @@ where
         f.sync_all()?;
         drop(f);
 
-        set_permissions(&tmp, path)?;
-        std::fs::rename(&tmp, path)?;
+        publish(&tmp, path)?;
         sync_dir(dir)
     })();
 

@@ -3,7 +3,7 @@
 
 use std::fs;
 
-use logtask_lib::core::model::Graph;
+use logtask_lib::core::model::{Graph, Status};
 
 fn setup(name: &str, text: &str) -> (std::path::PathBuf, std::path::PathBuf) {
     let dir = std::env::temp_dir().join(name);
@@ -149,8 +149,21 @@ fn split_expanded_parent_creates_first_child() {
         .unwrap();
     assert_eq!(pos, 1);
     assert_eq!(
-        fs::read_to_string(file).unwrap(),
+        fs::read_to_string(&file).unwrap(),
         "- родитель\n\t- \n\t- старший ребёнок\n- сосед\n"
+    );
+
+    let parent = graph.pages["2026_10_07"].order[0];
+    graph.set_block_status(&parent, Status::Todo, &dir).unwrap();
+    let mut reloaded = Graph::default();
+    reloaded.index_dir(&dir).unwrap();
+    let order = &reloaded.pages["2026_10_07"].order;
+    let empty_child = &reloaded.blocks[&order[pos]];
+    assert_eq!(empty_child.parent, Some(order[0]));
+    assert!(empty_child.content.is_empty());
+    assert_eq!(
+        fs::read_to_string(&file).unwrap(),
+        "- TODO родитель\n\t- \n\t- старший ребёнок\n- сосед\n"
     );
     let _ = fs::remove_dir_all(dir);
 }

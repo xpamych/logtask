@@ -375,6 +375,56 @@ impl Graph {
         }
     }
 
+    /// Создаёт журнал сразу с первой записью, чтобы watcher видел целый файл.
+    pub fn create_journal_with_entry(
+        root: &Path,
+        name: &str,
+        source: &str,
+        status: Option<super::model::Status>,
+    ) -> std::io::Result<()> {
+        use std::io::{Error, ErrorKind};
+
+        if !matches!(chrono::NaiveDate::parse_from_str(name, "%Y_%m_%d"),
+            Ok(date) if date.format("%Y_%m_%d").to_string() == name)
+        {
+            return Err(Error::new(
+                ErrorKind::InvalidInput,
+                "недопустимая дата журнала",
+            ));
+        }
+        if source.trim().is_empty() {
+            return Err(Error::new(ErrorKind::InvalidInput, "пустая запись журнала"));
+        }
+
+        let dir = root.join("journals");
+        match std::fs::create_dir(&dir) {
+            Ok(()) => {}
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error),
+        }
+        if !std::fs::symlink_metadata(&dir)?.is_dir() {
+            return Err(Error::new(
+                ErrorKind::InvalidInput,
+                "journals должен быть каталогом",
+            ));
+        }
+
+        let mut block = super::serializer::new_block(String::new(), 0);
+        if let Some(status) = status {
+            block.set_status(status);
+        } else {
+            block.status = None;
+            block.raw.marker_str.clear();
+        }
+        block.set_source(source);
+        let text = format!(
+            "- {}\n{}",
+            super::model::journal_title(name),
+            block.to_markdown()
+        );
+        super::fswrite::atomic_create(&dir.join(format!("{name}.md")), &text)
+    }
+
     /// Создаёт пустой файл pages/<name>.md. Индекс не трогает —
     /// переиндексация делается снаружи (watcher::reindex_and_emit).
     /// Файл, уже существующий на диске, не затирается: создание идёт

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { extendBlockSelection, pruneBlockSelection, selectBlock, selectedBlockUuids } from "./blockSelection.ts";
+import { extendBlockSelection, pruneBlockSelection, remapSelectionAfterSave, selectBlock, selectedBlockUuids } from "./blockSelection.ts";
 
 test("диапазон включает якорь и цель в обоих направлениях", () => {
   const selected = selectBlock(null, "page", "b");
@@ -19,6 +19,24 @@ test("обновление графа удаляет отсутствующие 
   assert.deepEqual(pruneBlockSelection(selected, ["a", "b"]), selected);
   assert.equal(pruneBlockSelection(selected, ["a"]), null);
   assert.equal(pruneBlockSelection(null, []), null);
+});
+
+test("выделение переживает сохранение текста и смену UUID, сохраняя направление", () => {
+  const before = [
+    { uuid: "parent", source: "родитель", indent: 0, status: null },
+    { uuid: "empty", source: "", indent: 1, status: null },
+    { uuid: "last", source: "последний", indent: 0, status: null },
+  ];
+  const after = before.map((block, index) => ({
+    ...block, uuid: `${block.uuid}-new`, source: index === 1 ? "новый текст" : block.source,
+  }));
+  const selection = { containerId: "page", anchorUuid: "last", focusUuid: "parent" };
+  assert.deepEqual(remapSelectionAfterSave(selection, before, after, "empty"), {
+    containerId: "page", anchorUuid: "last-new", focusUuid: "parent-new",
+  });
+  assert.equal(remapSelectionAfterSave(selection, before, after.slice(1), "empty"), null);
+  assert.equal(remapSelectionAfterSave(selection, before, [after[1], after[0], after[2]], "empty"), null);
+  assert.equal(remapSelectionAfterSave(selection, before, after, "last"), null);
 });
 
 test("блочное протягивание начинается только после порога движения", async () => {

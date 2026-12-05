@@ -55,7 +55,6 @@ export function MiniCalendar(props: {
     select(today);
   };
   const select = (name: string) => {
-    if (!available().has(name)) return;
     setSelected(name);
     props.onSelect(name);
   };
@@ -63,7 +62,7 @@ export function MiniCalendar(props: {
     const grid = days();
     const index = grid.findIndex((day) => day.date === date);
     const next = edge === "first" ? grid[0] : edge === "last" ? grid[grid.length - 1] : grid[index + delta];
-    if (next?.available) {
+    if (next) {
       document.querySelector<HTMLButtonElement>(`[data-calendar-day="${next.date}"]`)?.focus();
     }
   };
@@ -90,10 +89,9 @@ export function MiniCalendar(props: {
               data-calendar-day={day.date}
               class="mini-calendar-day"
               classList={{ muted: !day.inMonth, available: day.available, selected: selected() === day.date, today: day.today }}
-              disabled={!day.available}
               aria-pressed={selected() === day.date}
               aria-current={day.today ? "date" : undefined}
-              aria-label={`${accessibleDate(day.date)}${day.available ? ", есть журнал" : ", нет журнала"}`}
+              aria-label={`${accessibleDate(day.date)}${day.available ? ", есть журнал" : ", создать запись"}`}
               onClick={() => select(day.date)}
               onKeyDown={(event) => {
                 const moves: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };

@@ -17,6 +17,7 @@ export function BlockEditor(props: {
   onIndent: (out: boolean, at: number, text: string) => void;
   onMerge: (direction: -1 | 1, text: string) => void;
   onNavigate: (direction: -1 | 1, text: string) => boolean;
+  onExtendBlockSelection?: (direction: -1 | 1) => boolean;
   onSelectAll: () => void;
   onPaste?: (event: ClipboardEvent) => void;
   onKeyDown?: (event: KeyboardEvent) => boolean;
@@ -29,6 +30,21 @@ export function BlockEditor(props: {
   onMount(() => {
     const run = (event: KeyboardEvent): boolean => {
       if (!view || event.isComposing || event.keyCode === 229) return false;
+      if (props.onExtendBlockSelection && event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey &&
+          (event.key === "ArrowUp" || event.key === "ArrowDown")) {
+        const direction = event.key === "ArrowUp" ? -1 : 1;
+        const { head, assoc } = view.state.selection.main;
+        const edge = direction < 0 ? 0 : view.state.doc.length;
+        const caret = view.coordsAtPos(head, assoc < 0 ? -1 : 1);
+        const boundary = view.coordsAtPos(edge, direction < 0 ? 1 : -1);
+        // Перенос по ширине тоже образует отдельную строку в редакторе.
+        const atEdge = head === edge || (caret && boundary && caret.top < boundary.bottom && boundary.top < caret.bottom);
+        if (atEdge && props.onExtendBlockSelection(direction)) {
+          event.preventDefault();
+          event.stopPropagation();
+          return true;
+        }
+      }
       if (props.onKeyDown?.(event)) return true;
       const command = classifyEditorKey(event, {
         value: view.state.doc.toString(),

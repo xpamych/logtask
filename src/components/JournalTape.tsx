@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createSignal, onCleanup, onMount } from "solid-js";
+import { For, Show, batch, createEffect, createSignal, onCleanup, onMount } from "solid-js";
 import type { JSX } from "solid-js";
 import type { BacklinkDto, PageDto, Settings } from "~/lib/api";
 import {
@@ -6,12 +6,14 @@ import {
   blockDelete,
   journalList,
   journalPrev,
+  pageDelete,
   pageGet,
+  pageRevealInFiles,
   taskSetStatus,
 } from "~/lib/api";
 import { formatJournalName, journalLogseqTitle, todayJournalName } from "~/lib/text";
 import { refreshGuarded, setEditingBlock, setPendingEdit } from "~/lib/editState";
-import { backlinksRefreshToken, visibleJournalsAfterRefresh } from "~/lib/journalRefresh";
+import { backlinksRefreshToken, calendarDraftAfterOpen, visibleJournalsAfterRefresh } from "~/lib/journalRefresh";
 import { composerMarker } from "~/lib/composer";
 import { findJournalDay } from "~/lib/journalOpen";
 import { savePages } from "~/lib/exportActions";
@@ -26,6 +28,8 @@ export function JournalTape(props: {
   refreshKey: number;
   settings?: Settings | null;
   onToast?: (text: string) => void;
+  onDayEdited?: (name: string) => void;
+  onDayDeleted?: (name: string) => void;
   ref?: (handle: {
     openDay: (name: string) => Promise<void>;
     exportHtml: () => Promise<void>;
@@ -39,10 +43,20 @@ export function JournalTape(props: {
   const [exportBusy, setExportBusy] = createSignal(false);
   const [menuDay, setMenuDay] = createSignal<string | null>(null);
   const [printOnly, setPrintOnly] = createSignal<string | null>(null);
+  const [calendarDraft, setCalendarDraft] = createSignal<PageDto | null>(null);
+  let publishedDraft: PageDto | null = null;
+  const [futurePage, setFuturePage] = createSignal<PageDto | null>(null);
+  const displayDays = () => {
+    const extra = calendarDraft()?.name ?? futurePage()?.name;
+    return extra && !days().includes(extra) ? [...days(), extra].sort((a, b) => b.localeCompare(a)) : days();
+  };
+  const savedPage = (name: string) => pages()[name] ?? (futurePage()?.name === name ? futurePage() : null);
+  const displayedPage = (name: string) => savedPage(name) ?? (calendarDraft()?.name === name ? calendarDraft() : null);
 
   // поколение загрузки: защита от гонки reload'ов (старт + graph-changed
   // от watcher'а) — устаревший reload не должен дописывать свои дни
   let epoch = 0;
+  let openDayEpoch = 0;
 
   const loadDay = async (name: string, my: number): Promise<PageDto> => {
     let page = pages()[name];
@@ -90,28 +104,38 @@ export function JournalTape(props: {
 
   const reload = async () => {
     const my = ++epoch;
+    const draft = calendarDraft();
+    const future = futurePage();
+    const today = todayJournalName();
+    const opening = openDayEpoch;
     const scrollTop = mainEl?.scrollTop ?? 0;
     setError(null);
     setLoading(true);
     try {
-      const journals = await journalList();
+      const all = await journalList();
+      const journals = all.filter((name) => name <= today);
       if (my !== epoch) return;
-      if (journals.length === 0) {
-        setDays([]);
-        setPages({});
-        setDone(true);
-        setError("журналов не найдено");
-        return;
-      }
-      const names = visibleJournalsAfterRefresh(days(), journals, PAGE_SIZE);
-      const fresh = await Promise.all(names.map((name) => pageGet(name)));
+      const names = visibleJournalsAfterRefresh(days(), journals, PAGE_SIZE, draft?.name ?? future?.name);
+      const [fresh, refreshedFuture] = await Promise.all([
+        Promise.all(names.map((name) => pageGet(name))),
+        future && future.name > today && all.includes(future.name) ? pageGet(future.name) : null,
+      ]);
       if (my !== epoch) return;
-      setPages(Object.fromEntries(names.map((name, index) => [name, fresh[index]])));
-      setDays(names);
+      const savedDay = draft && draft === publishedDraft && draft === calendarDraft() && all.includes(draft.name) ? draft.name : null;
+      batch(() => {
+        setPages(Object.fromEntries(names.map((name, index) => [name, fresh[index]])));
+        setDays(names);
+        if (savedDay) {
+          publishedDraft = null;
+          setCalendarDraft(null);
+        }
+        if (future === futurePage()) setFuturePage(refreshedFuture);
+      });
       setDone(journals.length <= names.length);
       requestAnimationFrame(() => {
         if (my !== epoch || !mainEl) return;
-        mainEl.scrollTop = scrollTop;
+        if (savedDay && opening === openDayEpoch) dayElement(savedDay > today ? today : savedDay)?.scrollIntoView({ block: "start" });
+        else mainEl.scrollTop = scrollTop;
         maybeLoadMore();
       });
     } catch (e) {
@@ -121,28 +145,49 @@ export function JournalTape(props: {
     }
   };
 
-  let openDayEpoch = 0;
+  const dayElement = (name: string) => mainEl?.querySelector(`[data-journal-day="${name}"]`);
+
   const openDay = async (name: string) => {
     const my = ++openDayEpoch;
+    setError(null);
+    const draft = calendarDraft();
+    if (draft && calendarDraftAfterOpen(draft.name, name, composerText()) === null) closeComposer(draft.name);
+    if (futurePage()?.name !== name) setFuturePage(null);
     try {
-      if (!days().includes(name)) {
-        if (days().length === 0) await reload();
+      if (!savedPage(name) && calendarDraft()?.name !== name) {
+        const journals = await journalList();
         if (my !== openDayEpoch) return;
-        const oldest = days()[days().length - 1];
-        if (name > oldest) {
-          const fresh = await pageGet(name);
+        if (!journals.includes(name)) {
+          batch(() => {
+            setCalendarDraft({ name, kind: "journal", blocks: [], preamble: [] });
+            openComposer(name);
+          });
+        } else if (name > todayJournalName()) {
+          const page = await pageGet(name);
           if (my !== openDayEpoch) return;
-          setPages((prev) => ({ ...prev, [name]: fresh }));
-          setDays((prev) => [...prev, name].sort((a, b) => b.localeCompare(a)));
+          setFuturePage(page);
         } else {
-          const older = await findJournalDay(name, oldest, journalPrev);
+          if (days().length === 0) await reload();
           if (my !== openDayEpoch) return;
-          await appendDays(older, epoch);
+          if (!days().includes(name)) {
+            const oldest = days()[days().length - 1];
+            if (!oldest || name > oldest) {
+              const fresh = await pageGet(name);
+              if (my !== openDayEpoch) return;
+              setPages((prev) => ({ ...prev, [name]: fresh }));
+              setDays((prev) => [...prev, name].sort((a, b) => b.localeCompare(a)));
+            } else {
+              const older = await findJournalDay(name, oldest, journalPrev);
+              if (my !== openDayEpoch) return;
+              await appendDays(older, epoch);
+            }
+          }
         }
       }
       if (my !== openDayEpoch) return;
       requestAnimationFrame(() => {
-        const el = mainEl?.querySelector(`[data-journal-day="${name}"]`);
+        if (my !== openDayEpoch) return;
+        const el = dayElement(name);
         if (!el) return;
         el.scrollIntoView({ block: "start", behavior: "auto" });
         el.classList.add("block-focus");
@@ -167,8 +212,8 @@ export function JournalTape(props: {
     }
   };
   const exportHtml = async () => {
-    const loaded = days().flatMap((name) => {
-      const current = pages()[name];
+    const loaded = displayDays().flatMap((name) => {
+      const current = savedPage(name);
       return current ? [current] : [];
     });
     await exportPages(loaded);
@@ -186,10 +231,15 @@ export function JournalTape(props: {
   };
   props.ref?.({ openDay, exportHtml });
 
-  const onStatusChange = async (uuid: string, marker: string): Promise<string> => {
+  const onDayChanged = (name: string) => {
+    props.onDayEdited?.(name);
+    guardedReload();
+  };
+
+  const onStatusChange = async (name: string, uuid: string, marker: string): Promise<string> => {
     try {
       const freshUuid = await taskSetStatus(uuid, marker);
-      guardedReload();
+      onDayChanged(name);
       return freshUuid;
     } catch (e) {
       setError(String(e));
@@ -197,9 +247,33 @@ export function JournalTape(props: {
     }
   };
 
-  const onDelete = async (uuid: string) => {
+  const onDelete = async (name: string, uuid: string) => {
     try {
       await blockDelete(uuid);
+      const journals = await journalList();
+      if (journals.includes(name)) props.onDayEdited?.(name);
+      else props.onDayDeleted?.(name);
+      await reload();
+    } catch (e) {
+      setError(String(e));
+    }
+  };
+
+  const revealDay = async (name: string) => {
+    setMenuDay(null);
+    try {
+      await pageRevealInFiles(name);
+    } catch (e) {
+      setError(String(e));
+    }
+  };
+
+  const deleteDay = async (name: string) => {
+    setMenuDay(null);
+    if (!confirm(`Удалить заметку за ${formatJournalName(name)}? Файл Markdown будет удалён с диска.`)) return;
+    try {
+      await pageDelete(name);
+      props.onDayDeleted?.(name);
       await reload();
     } catch (e) {
       setError(String(e));
@@ -210,8 +284,8 @@ export function JournalTape(props: {
   /// (стрелка вверх/вниз): сосед входит в редактирование, курсор —
   /// в его начало или конец
   const onBlockNavigate = (uuid: string, dir: -1 | 1): boolean => {
-    for (const name of days()) {
-      const page = pages()[name];
+    for (const name of displayDays()) {
+      const page = savedPage(name);
       if (!page) continue;
       const list = tapeBlocks(page);
       const i = list.findIndex((x) => x.uuid === uuid);
@@ -232,10 +306,24 @@ export function JournalTape(props: {
   // на «В этот день записей нет», Enter/blur сохраняет, Escape отменяет
   const [composerDay, setComposerDay] = createSignal<string | null>(null);
   const [composerKind, setComposerKind] = createSignal<"TODO" | null>(null);
+  const [composerText, setComposerText] = createSignal("");
   const openComposer = (day: string, kind: "command" | "plain" = "plain") => {
+    setComposerText("");
     setComposerDay(day);
     setComposerKind(composerMarker(kind));
   };
+
+  const closeComposer = (day: string) => batch(() => {
+    if (composerDay() === day) {
+      setComposerDay(null);
+      setComposerKind(null);
+      setComposerText("");
+    }
+    if (calendarDraft()?.name === day) {
+      publishedDraft = null;
+      setCalendarDraft(null);
+    }
+  });
 
   onMount(reload);
 
@@ -286,26 +374,32 @@ export function JournalTape(props: {
       <Show when={error()}>
         {(e) => <div class="error">{e()}</div>}
       </Show>
-      <For each={days()}>
+      <For each={displayDays()}>
         {(name) => (
           <section
             class="day"
             classList={{ "print-only": printOnly() === name }}
             data-journal-day={name}
           >
-            <h2 class="day-title">
+            <h2 class="day-title" onContextMenu={(event) => {
+              if (!savedPage(name)) return;
+              event.preventDefault();
+              setMenuDay(name);
+            }}>
               <span>{formatJournalName(name)}</span>
-              <button
-                class="star-btn page-menu-btn print-hidden"
-                title="Действия со днём"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setMenuDay(menuDay() === name ? null : name);
-                }}
-              >
-                ⋯
-              </button>
-              <Show when={menuDay() === name}>
+              <Show when={savedPage(name)}>
+                <button
+                  class="star-btn page-menu-btn print-hidden"
+                  title="Действия со днём"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setMenuDay(menuDay() === name ? null : name);
+                  }}
+                >
+                  ⋯
+                </button>
+              </Show>
+              <Show when={savedPage(name) && menuDay() === name}>
                 <>
                   <div class="menu-backdrop" onClick={() => setMenuDay(null)} />
                   <div class="block-menu ctx-menu day-menu" onClick={(e) => e.stopPropagation()}>
@@ -314,7 +408,8 @@ export function JournalTape(props: {
                       disabled={exportBusy()}
                       onClick={() => {
                         setMenuDay(null);
-                        void exportPages([pages()[name]]);
+                        const page = savedPage(name);
+                        if (page) void exportPages([page]);
                       }}
                     >
                       {exportBusy() ? "Экспорт…" : "Экспорт в HTML"}
@@ -328,20 +423,26 @@ export function JournalTape(props: {
                     >
                       Печать
                     </button>
+                    <button class="page-menu-item" onClick={() => void revealDay(name)}>
+                      Открыть в файловом менеджере
+                    </button>
+                    <button class="page-menu-item danger" onClick={() => void deleteDay(name)}>
+                      Удалить заметку
+                    </button>
                   </div>
                 </>
               </Show>
             </h2>
-            <Show when={pages()[name]} fallback={<div class="placeholder">…</div>}>
+            <Show when={displayedPage(name)} fallback={<div class="placeholder">…</div>}>
               {(page) => (
                 <>
                   <BlockCollection
                     containerId={name}
                     blocks={tapeBlocks(page())}
                     onOpenPage={props.onOpenPage}
-                    onChanged={guardedReload}
-                    onStatusChange={onStatusChange}
-                    onDelete={onDelete}
+                    onChanged={() => onDayChanged(name)}
+                    onStatusChange={(uuid, marker) => onStatusChange(name, uuid, marker)}
+                    onDelete={(uuid) => onDelete(name, uuid)}
                     onNavigate={onBlockNavigate}
                     settings={props.settings}
                     onError={setError}
@@ -363,11 +464,15 @@ export function JournalTape(props: {
                     <BlockComposer
                       page={name}
                       marker={composerKind()}
-                      onCreated={reload}
-                      onClose={() => {
-                        setComposerDay(null);
-                        setComposerKind(null);
+                      closeOnSave={calendarDraft()?.name === name}
+                      onDraftChange={setComposerText}
+                      onCreated={() => {
+                        const draft = calendarDraft();
+                        if (draft?.name === name) publishedDraft = draft;
+                        props.onDayEdited?.(name);
+                        return reload();
                       }}
+                      onClose={() => closeComposer(name)}
                       onError={setError}
                     />
                   </Show>

@@ -25,6 +25,22 @@ fn create_page_writes_empty_file() {
 }
 
 #[test]
+fn empty_page_can_be_deleted_after_reindex() {
+    let dir = std::env::temp_dir().join("logtask_empty_page_delete_test");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("pages")).unwrap();
+    let file = dir.join("pages/Пустая.md");
+    fs::write(&file, "").unwrap();
+    let mut graph = Graph::default();
+    graph.index_dir(&dir).unwrap();
+
+    assert!(graph.pages.contains_key("Пустая"));
+    graph.delete_page_file("Пустая", &dir).unwrap();
+    assert!(!file.exists());
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn create_page_supports_nested_path() {
     let dir = std::env::temp_dir().join("logtask_page_create_test_slash");
     let _ = fs::remove_dir_all(&dir);
