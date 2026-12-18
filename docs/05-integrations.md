@@ -28,7 +28,7 @@ Logseq (`TODO`/`DOING`/…) или буква приоритета (`A`/`B`/`C`)
 | `pageTemplate` | форжи | шаблон страницы, `{repo}` = имя репозитория (по умолчанию `{repo} - TODO`) |
 | `baseUrl` | форжи | адрес сервера (github может быть пустым = api.github.com) |
 | `tokenRef` | форжи | имя токена в системном keyring |
-| `repos` | форжи | `owner/repo` (gitlab: `group/project`); запись без `/` — владелец: подтягиваются все его неархивные репозитории (gitea/github: org → fallback user; gitlab: группа), задачи каждого раскладываются по страницам по шаблону |
+| `repos` | форжи | `owner/repo` (gitlab: `group/project`); запись без `/` — владелец: подтягиваются все его неархивные репозитории (gitea/github: org → fallback user; gitlab: группа), задачи каждого раскладываются по страницам по шаблону. Для Gitea/Forgejo и GitHub репозитории с отключёнными Issues (`has_issues: false`) пропускаются |
 | `state` | форжи | `open` / `closed` / `all` |
 | `url`, `method`, `headers` | generic | запрос задач; значения могут содержать `${secret:имя}` |
 | `itemsPath` | generic | JSONPath до массива задач |

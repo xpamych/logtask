@@ -28,12 +28,13 @@ fn split_repos(repos: &[String]) -> (Vec<String>, Vec<String>) {
     repos.iter().cloned().partition(|r| r.contains('/'))
 }
 
-/// Имена репозиториев из ответа API (поля full_name/path_with_namespace, archived)
+/// Имена репозиториев из ответа API без архивных и с отключёнными issues
 fn repo_names(json: &serde_json::Value, name_key: &str) -> Vec<String> {
     json.as_array()
         .into_iter()
         .flatten()
         .filter(|r| !r.get("archived").and_then(|a| a.as_bool()).unwrap_or(false))
+        .filter(|r| r.get("has_issues").and_then(|v| v.as_bool()) != Some(false))
         .filter_map(|r| r.get(name_key).and_then(|n| n.as_str()).map(String::from))
         .collect()
 }
@@ -632,6 +633,37 @@ mod tests {
         assert_eq!(tasks[0].id, "plemya/alpha#1");
         assert_eq!(tasks[0].page, "alpha - TODO");
         std::env::remove_var("LOGTASK_SECRET_GITEA_OWN_TOK");
+    }
+
+    #[tokio::test]
+    async fn gitea_owner_skips_repos_without_issues() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/api/v1/orgs/plemya/repos"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!([
+                {"full_name": "plemya/enabled", "archived": false, "has_issues": true},
+                {"full_name": "plemya/disabled", "archived": false, "has_issues": false},
+                {"full_name": "plemya/legacy", "archived": false}
+            ])))
+            .mount(&server)
+            .await;
+        for repo in ["enabled", "legacy"] {
+            Mock::given(method("GET"))
+                .and(path(format!("/api/v1/repos/plemya/{repo}/issues")))
+                .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!([])))
+                .expect(1)
+                .mount(&server)
+                .await;
+        }
+        let mut cfg = gitea_config(&server.uri());
+        cfg.token_ref = None;
+        cfg.repos = vec!["plemya".into()];
+
+        let tasks = fetch_gitea(&http::client().unwrap(), &cfg, "g")
+            .await
+            .unwrap();
+
+        assert!(tasks.is_empty());
     }
 
     #[tokio::test]
