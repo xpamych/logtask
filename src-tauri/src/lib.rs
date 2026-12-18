@@ -13,6 +13,22 @@ mod watcher;
 use state::AppState;
 use tauri::Manager;
 
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn second_instance_failure_has_error_exit_code() {
+        assert_eq!(super::activation_exit_code(&Ok(())), 0);
+        assert_eq!(
+            super::activation_exit_code(&Err("IPC недоступен".into())),
+            1
+        );
+    }
+}
+
+fn activation_exit_code(result: &Result<(), String>) -> i32 {
+    if result.is_ok() { 0 } else { 1 }
+}
+
 fn show_startup_error(message: &str) {
     eprintln!("{message}");
     #[cfg(target_os = "linux")]
@@ -37,7 +53,16 @@ fn show_startup_error(message: &str) {
 pub fn run() {
     match shortcuts::ipc::ensure_not_running() {
         Err(error) if error.is_already_running() => {
-            show_startup_error(&error.to_string());
+            let activation = shortcuts::ipc::activate_existing();
+            let exit_code = activation_exit_code(&activation);
+            if let Err(activation_error) = activation {
+                show_startup_error(&format!(
+                    "{error}\nНе удалось открыть существующее окно: {activation_error}"
+                ));
+            }
+            if exit_code != 0 {
+                std::process::exit(exit_code);
+            }
             return;
         }
         Err(error) => eprintln!("локальный IPC глобальных сочетаний недоступен: {error}"),
@@ -169,8 +194,14 @@ pub fn run() {
             let main = app.get_webview_window("main").expect("главное окно");
             if let Err(error) = shortcuts::ipc::listen(app.handle()) {
                 if error.is_already_running() {
-                    show_startup_error(&error.to_string());
-                    app.handle().exit(1);
+                    let activation = shortcuts::ipc::activate_existing();
+                    let exit_code = activation_exit_code(&activation);
+                    if let Err(activation_error) = activation {
+                        show_startup_error(&format!(
+                            "{error}\nНе удалось открыть существующее окно: {activation_error}"
+                        ));
+                    }
+                    app.handle().exit(exit_code);
                     return Ok(());
                 }
                 log::warn!("локальный IPC глобальных сочетаний недоступен: {error}");

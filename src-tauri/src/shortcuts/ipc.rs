@@ -276,6 +276,14 @@ pub fn send(action: ShortcutAction) -> Result<(), String> {
     send_to(&socket_path()?, action)
 }
 
+pub fn activate_existing() -> Result<(), String> {
+    activate_existing_at(&socket_path()?)
+}
+
+fn activate_existing_at(path: &Path) -> Result<(), String> {
+    send_to(path, ShortcutAction::Open)
+}
+
 pub fn send_to(path: &Path, action: ShortcutAction) -> Result<(), String> {
     let mut stream = UnixStream::connect(path)
         .map_err(|error| format!("не удалось подключиться к Logtask: {error}"))?;
@@ -312,8 +320,8 @@ pub fn send_to(path: &Path, action: ShortcutAction) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        classify_bind_error, ensure_not_running_at, listen_at, parse_request, send_to, ListenError,
-        MAX_REQUEST_BYTES,
+        activate_existing_at, classify_bind_error, ensure_not_running_at, listen_at, parse_request,
+        send_to, ListenError, MAX_REQUEST_BYTES,
     };
     use crate::shortcuts::ShortcutAction;
     use std::os::unix::fs::PermissionsExt;
@@ -359,6 +367,19 @@ mod tests {
 
         drop(server);
         assert!(!path.exists());
+        std::fs::remove_dir(path.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn second_instance_requests_open() {
+        let path = socket_path("second-instance");
+        let (tx, rx) = mpsc::channel();
+        let server = listen_at(&path, move |action| tx.send(action).unwrap()).unwrap();
+
+        activate_existing_at(&path).unwrap();
+
+        assert_eq!(rx.recv().unwrap(), ShortcutAction::Open);
+        drop(server);
         std::fs::remove_dir(path.parent().unwrap()).unwrap();
     }
 
