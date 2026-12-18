@@ -1992,12 +1992,25 @@ pub fn clock_overview_snapshot(graph: &Graph) -> ClockOverviewDto {
         };
         if let Some(clock) = block.logbook.iter().rev().find(|clock| clock.end.is_none()) {
             running.push(task(Some(clock.start.clone()), None));
-        } else if let Some(ended_at) = block.logbook.iter().filter_map(|clock| clock.end.as_ref()).max() {
+        } else if let Some(ended_at) = block
+            .logbook
+            .iter()
+            .filter_map(|clock| clock.end.as_ref())
+            .max()
+        {
             recent.push(task(None, Some(ended_at.clone())));
         }
     }
-    running.sort_by(|a, b| b.started_at.cmp(&a.started_at).then_with(|| a.uuid.cmp(&b.uuid)));
-    recent.sort_by(|a, b| b.ended_at.cmp(&a.ended_at).then_with(|| a.uuid.cmp(&b.uuid)));
+    running.sort_by(|a, b| {
+        b.started_at
+            .cmp(&a.started_at)
+            .then_with(|| a.uuid.cmp(&b.uuid))
+    });
+    recent.sort_by(|a, b| {
+        b.ended_at
+            .cmp(&a.ended_at)
+            .then_with(|| a.uuid.cmp(&b.uuid))
+    });
     recent.truncate(10);
     ClockOverviewDto { running, recent }
 }

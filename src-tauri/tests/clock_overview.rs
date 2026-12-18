@@ -1,7 +1,10 @@
 use logtask_lib::{commands::clock_overview_snapshot, core::model::Graph};
 
 fn graph(name: &str, source: &str) -> Graph {
-    let dir = std::env::temp_dir().join(format!("logtask_clock_overview_{name}_{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "logtask_clock_overview_{name}_{}",
+        std::process::id()
+    ));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("journals")).unwrap();
     std::fs::write(dir.join("journals/2026_12_05.md"), source).unwrap();
@@ -21,13 +24,33 @@ fn running_and_recent_clocks_are_sorted_and_deduplicated() {
     ));
 
     let result = clock_overview_snapshot(&loaded);
-    assert_eq!(result.running.iter().map(|task| task.content.as_str()).collect::<Vec<_>>(), ["Активная поздняя", "Активная ранняя"]);
+    assert_eq!(
+        result
+            .running
+            .iter()
+            .map(|task| task.content.as_str())
+            .collect::<Vec<_>>(),
+        ["Активная поздняя", "Активная ранняя"]
+    );
     assert_eq!(result.running[0].page, "2026_12_05");
-    assert_eq!(result.running[0].started_at.as_deref(), Some("2026-12-05 Sat 10:00:00"));
+    assert_eq!(
+        result.running[0].started_at.as_deref(),
+        Some("2026-12-05 Sat 10:00:00")
+    );
     assert_eq!(result.running[0].ended_at, None);
-    assert_eq!(result.recent.iter().map(|task| task.content.as_str()).collect::<Vec<_>>(), ["Недавняя", "Средняя", "Старшая"]);
+    assert_eq!(
+        result
+            .recent
+            .iter()
+            .map(|task| task.content.as_str())
+            .collect::<Vec<_>>(),
+        ["Недавняя", "Средняя", "Старшая"]
+    );
     assert_eq!(result.recent[0].total.as_deref(), Some("1:30:00"));
-    assert_eq!(result.recent[0].ended_at.as_deref(), Some("2026-12-05 Sat 09:00:00"));
+    assert_eq!(
+        result.recent[0].ended_at.as_deref(),
+        Some("2026-12-05 Sat 09:00:00")
+    );
     assert!(result.running[0].uuid.parse::<uuid::Uuid>().is_ok());
 }
 

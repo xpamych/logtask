@@ -13,20 +13,12 @@ mod watcher;
 use state::AppState;
 use tauri::Manager;
 
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn second_instance_failure_has_error_exit_code() {
-        assert_eq!(super::activation_exit_code(&Ok(())), 0);
-        assert_eq!(
-            super::activation_exit_code(&Err("IPC недоступен".into())),
-            1
-        );
-    }
-}
-
 fn activation_exit_code(result: &Result<(), String>) -> i32 {
-    if result.is_ok() { 0 } else { 1 }
+    if result.is_ok() {
+        0
+    } else {
+        1
+    }
 }
 
 fn show_startup_error(message: &str) {
@@ -247,4 +239,16 @@ pub fn run() {
                 );
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn second_instance_failure_has_error_exit_code() {
+        assert_eq!(super::activation_exit_code(&Ok(())), 0);
+        assert_eq!(
+            super::activation_exit_code(&Err("IPC недоступен".into())),
+            1
+        );
+    }
 }
