@@ -143,15 +143,16 @@ export function TaskCard(props: {
     (marker ? STATUS_COLORS[marker] : undefined) ||
     "#888888";
 
-  /** прогресс по вложенным задачам: сегменты по статусам в порядке MARKERS */
+  /** прогресс по вложенным задачам: сегменты в порядке статусов из настроек */
   const progress = () => {
     const total = t.children.length;
     if (total === 0) return null;
     const counts = new Map<string | null, number>();
     for (const c of t.children) counts.set(c.status, (counts.get(c.status) ?? 0) + 1);
+    const markers = props.settings?.statuses.map((s) => s.marker) ?? MARKERS;
     const segments = [...counts.entries()]
       .map(([status, n]) => ({ status, n, pct: (n / total) * 100 }))
-      .sort((a, b) => MARKERS.indexOf(a.status ?? "") - MARKERS.indexOf(b.status ?? ""));
+      .sort((a, b) => markers.indexOf(a.status ?? "") - markers.indexOf(b.status ?? ""));
     const done = t.children.filter((c) => c.done).length;
     return { segments, done, total };
   };

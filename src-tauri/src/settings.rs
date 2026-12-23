@@ -134,7 +134,7 @@ pub struct Settings {
     /// режим редактора: "live" | "source"
     #[serde(default = "default_editor_mode")]
     pub editor_mode: String,
-    /// статусы канбана: набор/цвета/порядок
+    /// статусы задач: набор/цвета/общий порядок
     #[serde(default = "default_statuses")]
     pub statuses: Vec<StatusConfig>,
     /// источники синхронизации задач (раздел «Интеграции»)

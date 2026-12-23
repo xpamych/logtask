@@ -111,8 +111,27 @@ fn level_key(l: Level) -> u8 {
 }
 
 impl Graph {
-    /// Применяет saved-запрос (фильтр + сортировка)
+    /// Применяет saved-запрос со стандартным порядком статусов.
     pub fn query(&self, q: &SavedQuery) -> Vec<(Uuid, &Block)> {
+        self.query_with_status_order(
+            q,
+            &[
+                Status::Later,
+                Status::Todo,
+                Status::Doing,
+                Status::Review,
+                Status::Done,
+                Status::Canceled,
+            ],
+        )
+    }
+
+    /// Применяет saved-запрос (фильтр + сортировка) с порядком статусов из настроек.
+    pub fn query_with_status_order(
+        &self,
+        q: &SavedQuery,
+        status_order: &[Status],
+    ) -> Vec<(Uuid, &Block)> {
         let mut out = self.filter_tasks(&q.filter);
         if q.sort.is_empty() {
             return out;
@@ -121,7 +140,13 @@ impl Graph {
             for rule in &q.sort {
                 let key = |blk: &Block| -> Option<u8> {
                     match rule.field {
-                        SortField::Status => blk.status.map(|s| s.order()),
+                        SortField::Status => blk.status.map(|s| {
+                            status_order
+                                .iter()
+                                .position(|ordered| *ordered == s)
+                                .map(|index| index as u8)
+                                .unwrap_or_else(|| status_order.len() as u8 + s.order())
+                        }),
                         SortField::Priority => priority_key(blk),
                         SortField::Urgency => blk.urgency.map(level_key),
                         SortField::Importance => blk.importance.map(level_key),
@@ -332,6 +357,34 @@ mod tests {
             rule(SortField::Status, SortDirection::Asc),
         ]);
         assert_eq!(contents(&g, &q), vec!["В", "Б"]);
+    }
+
+    #[test]
+    fn query_sort_status_asc_uses_configured_order() {
+        let g = graph_from("- LATER Бэклог\n- REVIEW Проверка\n- TODO Выполнить\n- DOING Работа\n");
+        let q = query_with(vec![rule(SortField::Status, SortDirection::Asc)]);
+        let order = [Status::Review, Status::Doing, Status::Todo, Status::Later];
+        assert_eq!(
+            g.query_with_status_order(&q, &order)
+                .into_iter()
+                .map(|(_, b)| b.content.as_str())
+                .collect::<Vec<_>>(),
+            vec!["Проверка", "Работа", "Выполнить", "Бэклог"]
+        );
+    }
+
+    #[test]
+    fn query_sort_status_desc_reverses_configured_order() {
+        let g = graph_from("- LATER Бэклог\n- REVIEW Проверка\n- TODO Выполнить\n- DOING Работа\n");
+        let q = query_with(vec![rule(SortField::Status, SortDirection::Desc)]);
+        let order = [Status::Review, Status::Doing, Status::Todo, Status::Later];
+        assert_eq!(
+            g.query_with_status_order(&q, &order)
+                .into_iter()
+                .map(|(_, b)| b.content.as_str())
+                .collect::<Vec<_>>(),
+            vec!["Бэклог", "Выполнить", "Работа", "Проверка"]
+        );
     }
 
     #[test]

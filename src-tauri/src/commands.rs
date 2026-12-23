@@ -983,8 +983,12 @@ fn sort_nested_task_dtos(tasks: &mut [TaskDto], order: &std::collections::HashMa
     tasks.sort_by_key(|task| order.get(&task.uuid).copied().unwrap_or(usize::MAX));
 }
 
-fn query_task_dtos(graph: &Graph, q: &crate::core::query::SavedQuery) -> Vec<TaskDto> {
-    let sorted = graph.query(q);
+fn query_task_dtos(
+    graph: &Graph,
+    q: &crate::core::query::SavedQuery,
+    status_order: &[Status],
+) -> Vec<TaskDto> {
+    let sorted = graph.query_with_status_order(q, status_order);
     let order: std::collections::HashMap<String, usize> = sorted
         .iter()
         .enumerate()
@@ -1048,9 +1052,14 @@ pub fn tasks_by_query(
 ) -> Result<Vec<TaskDto>, String> {
     let root = state.root.read().clone().ok_or("граф не загружен")?;
     localize_query(&root, &mut q);
+    let status_order: Vec<Status> = crate::settings::load(&root)?
+        .statuses
+        .iter()
+        .filter_map(|status| Status::from_marker(&status.marker))
+        .collect();
     let graph = state.graph.read();
     let graph = graph.as_ref().ok_or("граф не загружен")?;
-    Ok(query_task_dtos(graph, &q))
+    Ok(query_task_dtos(graph, &q, &status_order))
 }
 
 /// Квадрант матрицы Эйзенхауэра
@@ -2956,7 +2965,7 @@ mod tests {
             collapsed: false,
         };
 
-        let tasks = query_task_dtos(&graph, &q);
+        let tasks = query_task_dtos(&graph, &q, &[]);
         let names: Vec<_> = tasks[0]
             .children
             .iter()
@@ -2987,7 +2996,7 @@ mod tests {
             collapsed: false,
         };
 
-        let tasks = query_task_dtos(&graph, &q);
+        let tasks = query_task_dtos(&graph, &q, &[]);
         assert_eq!(tasks.len(), 1);
         assert_eq!(tasks[0].content, "Родитель");
         assert!(tasks[0].context);

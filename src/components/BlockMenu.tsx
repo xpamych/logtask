@@ -159,7 +159,7 @@ export function BlockMenu(props: {
         onClick={(e) => e.stopPropagation()}
       >
         <div class="block-menu-title">Статус</div>
-        <For each={MARKERS}>
+        <For each={props.settings?.statuses.map((s) => s.marker) ?? MARKERS}>
           {(m) => (
             <button
               class="block-menu-item"
