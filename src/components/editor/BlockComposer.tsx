@@ -92,6 +92,7 @@ export function BlockComposer(props: {
             void autocomplete.onInput(text, editorView?.state.selection.main.from ?? 0);
           }}
           onSave={() => void submit(false)}
+          onCycleStatus={() => void submit(false)}
           onCancel={props.onClose}
           onSplit={() => void submit(true)}
           onIndent={() => undefined}

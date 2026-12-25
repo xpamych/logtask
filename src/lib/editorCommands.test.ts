@@ -8,9 +8,9 @@ const key = (value: string, extra: Partial<Parameters<typeof classifyEditorKey>[
   isComposing: false, keyCode: 0, ...extra,
 });
 
-test("Enter, сохранение и мягкий перенос различаются", () => {
+test("Enter, переключение статуса и мягкий перенос различаются", () => {
   assert.equal(classifyEditorKey(key("Enter"), context), "split");
-  assert.equal(classifyEditorKey(key("Enter", { ctrlKey: true }), context), "save");
+  assert.equal(classifyEditorKey(key("Enter", { ctrlKey: true }), context), "cycleStatus");
   assert.equal(classifyEditorKey(key("Enter", { shiftKey: true }), context), null);
 });
 

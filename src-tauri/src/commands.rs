@@ -1598,6 +1598,44 @@ pub async fn block_update_text(
     Ok(page)
 }
 
+/// Сохраняет черновик и следующий статус одной записью страницы.
+#[tauri::command]
+pub async fn block_set_source_and_status(
+    uuid: String,
+    content: String,
+    marker: String,
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+) -> Result<String, String> {
+    let root = state.root.read().clone();
+    let root = root.ok_or("граф не загружен")?;
+    let id = uuid::Uuid::parse_str(&uuid).map_err(|e| format!("невалидный uuid: {e}"))?;
+    let status = Status::from_marker(&marker).ok_or(format!("неизвестный маркер: {marker}"))?;
+    let before = edit_snapshot(&state);
+    let (page, position) = {
+        let mut graph = state.graph.write();
+        let Some(graph) = graph.as_mut() else {
+            return Err("граф не загружен".into());
+        };
+        let page_name = graph.page_of_block(&id);
+        let position = graph
+            .pages
+            .get(&page_name)
+            .and_then(|page| page.order.iter().position(|block| block == &id))
+            .ok_or("блок не найден в графе")?;
+        let page = graph
+            .set_block_source_and_status(&id, status, &content, &root)
+            .map_err(|e| format!("ошибка записи: {e}"))?;
+        (page, position)
+    };
+    let Some(page) = page else {
+        return Err("блок не найден в графе".into());
+    };
+    push_edit_snapshot(&state, before);
+    crate::watcher::reindex_and_emit(&app);
+    reindexed_block_uuid(&state, &page, position)
+}
+
 #[derive(serde::Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum BlocksBatchOperationDto {

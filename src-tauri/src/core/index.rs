@@ -612,6 +612,19 @@ impl Graph {
         self.mutate_block(id, root, |b| b.set_source(content))
     }
 
+    pub fn set_block_source_and_status(
+        &mut self,
+        id: &Uuid,
+        status: super::model::Status,
+        source: &str,
+        root: &Path,
+    ) -> std::io::Result<Option<String>> {
+        self.mutate_block(id, root, |b| {
+            b.set_status(status);
+            b.set_source(source);
+        })
+    }
+
     /// Удаляет блок, поднимая его детей на освободившийся уровень
     pub fn delete_block(&mut self, id: &Uuid, root: &Path) -> std::io::Result<Option<String>> {
         let page_name = self.page_of_block(id);

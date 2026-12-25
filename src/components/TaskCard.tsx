@@ -8,6 +8,7 @@ import {
   blockDelete,
   blockRefCreate,
   blockSetProp,
+  blockSetSourceAndStatus,
   blockUpdateText,
   clockStart,
   clockStop,
@@ -26,6 +27,7 @@ import { pasteImage, waitForImagePaste } from "~/lib/pasteImage";
 import type { TextInputAdapter } from "~/lib/pasteImage";
 import type { EditorView } from "@codemirror/view";
 import { BlockEditor } from "./editor/BlockEditor";
+import { nextBlockStatus } from "./editor/editorCommands";
 import { Autocomplete, createAutocomplete } from "./Autocomplete";
 import { RichText } from "./RichText";
 import { BlockMenu } from "./BlockMenu";
@@ -192,6 +194,23 @@ export function TaskCard(props: {
       props.onChanged?.();
     } catch (e) {
       console.error("не удалось сохранить задачу:", e);
+    }
+  };
+
+  const cycleStatus = async (currentText: string) => {
+    if (!editing()) return;
+    try {
+      if (editorView) await waitForImagePaste(inputAdapter);
+      const text = currentText.trim();
+      if (!text) return;
+      const marker = nextBlockStatus(t.status, props.settings?.statuses ?? []);
+      const freshUuid = await blockSetSourceAndStatus(t.uuid, persistedSource(text), marker);
+      setT({ uuid: freshUuid, status: marker, source: persistedSource(text) });
+      setDraft(currentText);
+      props.onChanged?.();
+      editorView?.focus();
+    } catch (e) {
+      console.error("не удалось переключить статус задачи:", e);
     }
   };
 
@@ -394,6 +413,7 @@ export function TaskCard(props: {
               void autocomplete.onInput(text, editorView?.state.selection.main.from ?? 0);
             }}
             onSave={(text) => void saveEdit(text)}
+            onCycleStatus={(text) => void cycleStatus(text)}
             onCancel={() => void cancelEdit()}
             onSplit={(text, start, end) => {
               const next = text.slice(0, start) + "\n" + text.slice(end);

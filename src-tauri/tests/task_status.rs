@@ -593,3 +593,28 @@ fn imported_task_is_written_with_source_atomically() {
     assert!(text.contains("source-id:: ppdb-1"), "{text}");
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn set_source_and_status_writes_both_without_duplicating_marker() {
+    let dir = std::env::temp_dir().join("logtask_source_status_test");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("journals")).unwrap();
+    let file = dir.join("journals/2026_10_04.md");
+    fs::write(&file, "- LATER [#B] задача\n  custom:: value\n").unwrap();
+
+    let mut graph = Graph::default();
+    graph.index_dir(&dir).unwrap();
+    let (id, _) = graph.all_tasks().into_iter().next().unwrap();
+
+    graph
+        .set_block_source_and_status(
+            &id,
+            Status::Todo,
+            "[#B] изменённый черновик\n  custom:: value",
+            &dir,
+        )
+        .unwrap();
+
+    let after = fs::read_to_string(&file).unwrap();
+    assert_eq!(after, "- TODO [#B] изменённый черновик\n  custom:: value\n");
+}

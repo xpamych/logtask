@@ -12,6 +12,7 @@ export function BlockEditor(props: {
   mode: "live" | "source";
   onDraft: (text: string) => void;
   onSave: (text: string) => void;
+  onCycleStatus: (text: string) => void;
   onCancel: () => void;
   onSplit: (text: string, start: number, end: number) => void;
   onIndent: (out: boolean, at: number, text: string) => void;
@@ -63,6 +64,7 @@ export function BlockEditor(props: {
       switch (command) {
         case "split": props.onSplit(text, selection.from, selection.to); break;
         case "save": props.onSave(text); break;
+        case "cycleStatus": props.onCycleStatus(text); break;
         case "cancel": props.onCancel(); break;
         case "indent": props.onIndent(false, selection.from, text); break;
         case "outdent": props.onIndent(true, selection.from, text); break;

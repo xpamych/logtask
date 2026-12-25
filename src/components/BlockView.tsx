@@ -7,7 +7,7 @@ import { pasteImage, waitForImagePaste } from "~/lib/pasteImage";
 import type { TextInputAdapter } from "~/lib/pasteImage";
 import type { EditorView } from "@codemirror/view";
 import { BlockEditor } from "./editor/BlockEditor";
-import { canSaveBlock } from "./editor/editorCommands";
+import { canSaveBlock, nextBlockStatus } from "./editor/editorCommands";
 import { enterCreatesChild } from "~/lib/blockTree";
 import { RichText } from "./RichText";
 import { BlockMenu } from "./BlockMenu";
@@ -24,6 +24,7 @@ import {
   blockOutdent,
   blockRefCreate,
   blockSetProp,
+  blockSetSourceAndStatus,
   blockSplit,
   blockUpdateText,
   clockStart,
@@ -181,6 +182,29 @@ export function BlockView(props: {
         setPasteError(`Не удалось сохранить блок: ${String(e)}`);
         editorView?.focus();
       }
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const cycleStatus = async (currentText: string) => {
+    if (!canSaveBlock({ saving: saving(), editing: editing() })) return;
+    setSaving(true);
+    try {
+      if (editorView) await waitForImagePaste(inputAdapter);
+      const text = currentText.trim();
+      if (!text) return;
+      const marker = nextBlockStatus(b.status, props.settings?.statuses ?? []);
+      const freshUuid = await blockSetSourceAndStatus(b.uuid, persistedSource(text), marker);
+      setB({ uuid: freshUuid, status: marker, task: true, source: persistedSource(text) });
+      setDraft(currentText);
+      props.onSaved?.(freshUuid);
+      props.onChanged?.();
+      editorView?.focus();
+    } catch (e) {
+      console.error("ошибка переключения статуса:", e);
+      setPasteError(`Не удалось сохранить блок: ${String(e)}`);
+      editorView?.focus();
     } finally {
       setSaving(false);
     }
@@ -484,6 +508,7 @@ export function BlockView(props: {
               void autocomplete.onInput(text, editorView?.state.selection.main.from ?? 0);
             }}
             onSave={() => void save()}
+            onCycleStatus={(text) => void cycleStatus(text)}
             onCancel={() => void cancel()}
             onSplit={(text, start, end) => void splitBlock(text, start, end)}
             onIndent={(out, at, text) => void moveIndent(out, at, text)}

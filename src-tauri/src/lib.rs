@@ -128,6 +128,7 @@ pub fn run() {
             commands::matrix,
             commands::task_set_quadrant,
             commands::block_update_text,
+            commands::block_set_source_and_status,
             commands::block_delete,
             commands::blocks_batch_apply,
             commands::blocks_markdown_get,

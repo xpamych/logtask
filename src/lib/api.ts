@@ -354,6 +354,10 @@ export async function blockUpdateText(uuid: string, content: string): Promise<st
   return invoke<string>("block_update_text", { uuid, content });
 }
 
+export async function blockSetSourceAndStatus(uuid: string, content: string, marker: string): Promise<string> {
+  return invoke<string>("block_set_source_and_status", { uuid, content, marker });
+}
+
 export async function blockDelete(uuid: string): Promise<string> {
   return invoke<string>("block_delete", { uuid });
 }

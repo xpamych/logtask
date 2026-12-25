@@ -27,8 +27,19 @@ export function splitEditorSource(text: string, start: number, end: number): { b
   return { before: text.slice(0, start), after: text.slice(end) };
 }
 
+export function nextBlockStatus(
+  current: string | null,
+  statuses: readonly { marker: string; visible: boolean }[],
+): string {
+  const visible = statuses.filter((status) => status.visible).map((status) => status.marker);
+  const markers = visible.length > 0 ? visible : ["LATER", "TODO", "DOING", "REVIEW", "DONE", "CANCELED"];
+  if (current === null) return "LATER";
+  const index = markers.indexOf(current);
+  return index === -1 ? markers[0] : markers[(index + 1) % markers.length];
+}
+
 export type EditorCommand =
-  | "split" | "save" | "cancel" | "indent" | "outdent" | "selectAllBlocks"
+  | "split" | "save" | "cycleStatus" | "cancel" | "indent" | "outdent" | "selectAllBlocks"
   | "mergeUp" | "mergeDown" | "navigateUp" | "navigateDown"
   | "bold" | "italic" | "strike" | "highlight" | "undo" | "redo";
 
@@ -67,7 +78,7 @@ export function classifyEditorKey(
   if (mod && event.shiftKey && event.code === "KeyH") return "highlight";
   if (event.key === "Escape") return "cancel";
   if (event.key === "Tab") return event.shiftKey ? "outdent" : "indent";
-  if (event.key === "Enter" && !event.shiftKey) return mod ? "save" : "split";
+  if (event.key === "Enter" && !event.shiftKey) return mod ? "cycleStatus" : "split";
   if (event.altKey || mod || event.shiftKey) return null;
   const collapsed = context.selectionStart === context.selectionEnd;
   if (event.key === "Backspace" && collapsed && context.selectionStart === 0) return "mergeUp";
