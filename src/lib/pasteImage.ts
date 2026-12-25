@@ -33,13 +33,17 @@ export function pasteImage(
     e.preventDefault();
     return Promise.resolve({ handled: true });
   }
-  const item = Array.from(e.clipboardData?.items ?? []).find((item) =>
+  const items = Array.from(e.clipboardData?.items ?? []);
+  const files = Array.from(e.clipboardData?.files ?? []);
+  const item = items.find((item) =>
     SUPPORTED_MIME.has(item.type),
   );
-  const file = item?.getAsFile() ?? Array.from(e.clipboardData?.files ?? []).find((file) =>
+  const file = item?.getAsFile() ?? files.find((file) =>
     SUPPORTED_MIME.has(file.type),
   );
-  if (!file && !nativeSave) return Promise.resolve({ handled: false });
+  if (!file && (!nativeSave || items.length > 0 || files.length > 0)) {
+    return Promise.resolve({ handled: false });
+  }
   e.preventDefault();
   const operation = (async () => {
     try {

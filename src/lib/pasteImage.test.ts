@@ -35,6 +35,15 @@ test("текстовый paste не перехватывается", async () =>
   assert.deepEqual(result, { handled: false });
 });
 
+test("текстовый paste остаётся нативным при наличии system clipboard fallback", async () => {
+  const e = event([{ type: "text/plain" }]);
+  const result = await pasteImage(e, textarea("abc", 1), async () => "unused", async () => {
+    throw new Error("native fallback не должен вызываться");
+  });
+  assert.deepEqual(result, { handled: false });
+  assert.equal(e.defaultPrevented, false);
+});
+
 test("изображение сохраняется и вставляется в draft", async () => {
   const file = new File([new Uint8Array([1, 2, 3])], "screen.png", { type: "image/png" });
   const result = await pasteImage(event([{ type: "image/png", file }]), textarea("abcd", 1, 3), async (data, mime) => {
