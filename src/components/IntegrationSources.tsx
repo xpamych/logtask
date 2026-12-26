@@ -1,5 +1,6 @@
 import { createSignal, Index, For, Show, onMount } from "solid-js";
 import { IconTrash } from "~/components/icons";
+import { tokenRefConflictName } from "~/lib/integrationTokens";
 import type { SourceConfig, SourceState } from "~/lib/api";
 import {
   integrationsSetSecret,
@@ -130,12 +131,26 @@ export function IntegrationSources(props: {
   const [states, setStates] = createSignal<SourceState[]>([]);
   const [openId, setOpenId] = createSignal<string | null>(null);
   const [notice, setNotice] = createSignal<{ id: string; text: string } | null>(null);
-  const [tokenDraft, setTokenDraft] = createSignal("");
+  // черновик токена свой у каждого источника: общий сигнал позволял
+  // сохранить набранное значение под чужим tokenRef при переключении
+  const [tokenDrafts, setTokenDrafts] = createSignal<Record<string, string>>({});
   // список репозиториев — черновик строкой, коммит по blur/Enter:
   // иначе парсинг на каждый ввод съедает только что набранную запятую
   const [reposDraft, setReposDraft] = createSignal<string | null>(null);
   // ошибка сохранения токена — отдельно от notice, чтобы не затиралась
   const [tokenError, setTokenError] = createSignal<string | null>(null);
+
+  const tokenDraftFor = (id: string) => tokenDrafts()[id] ?? "";
+  const setTokenDraftFor = (id: string, value: string) => {
+    setTokenDrafts((drafts) => ({ ...drafts, [id]: value }));
+  };
+  const clearTokenDraft = (id: string) => {
+    setTokenDrafts((drafts) => {
+      const next = { ...drafts };
+      delete next[id];
+      return next;
+    });
+  };
 
   const refreshStates = async () => {
     try {
@@ -168,7 +183,7 @@ export function IntegrationSources(props: {
   const testConnection = async (s: SourceConfig) => {
     // если в поле токена есть несохранённый ввод — сначала сбрасываем в keyring,
     // иначе проверка уйдёт без секрета и вернёт «не найден в хранилище»
-    await saveToken(s);
+    if (!(await saveToken(s))) return;
     setNotice({ id: s.id, text: "Проверка подключения…" });
     try {
       const n = await integrationsTest(s);
@@ -179,7 +194,7 @@ export function IntegrationSources(props: {
   };
 
   const syncOne = async (s: SourceConfig) => {
-    await saveToken(s); // как в testConnection: сбросить несохранённый токен
+    if (!(await saveToken(s))) return; // как в testConnection: сбросить несохранённый токен
     setNotice({ id: s.id, text: "Синхронизация…" });
     try {
       const reports = await integrationsSync(s.id);
@@ -196,22 +211,31 @@ export function IntegrationSources(props: {
     }
   };
 
-  const saveToken = async (s: SourceConfig) => {
+  const saveToken = async (s: SourceConfig): Promise<boolean> => {
     const name = s.tokenRef?.trim();
-    const value = tokenDraft().trim();
-    if (!value) return;
+    const value = tokenDraftFor(s.id).trim();
+    if (!value) return true;
     if (!name) {
       setTokenError("Сначала укажите имя токена (tokenRef) — под ним он ляжет в хранилище");
-      return;
+      return false;
+    }
+    const conflict = tokenRefConflictName(props.sources, s.id, name);
+    if (conflict) {
+      setTokenError(
+        `Имя токена «${name}» уже используется источником «${conflict}» — укажите своё имя, иначе токен будет перезаписан`,
+      );
+      return false;
     }
     try {
       await integrationsSetSecret(name, value);
-      setTokenDraft("");
+      clearTokenDraft(s.id);
       setTokenError(null);
       setNotice({ id: s.id, text: `Токен «${name}» сохранён в системном хранилище` });
       await refreshStates();
+      return true;
     } catch (e) {
       setTokenError(`Токен не сохранён: ${e}`);
+      return false;
     }
   };
 
@@ -237,7 +261,7 @@ export function IntegrationSources(props: {
               <button
                 class="integration-title"
                 onClick={() => {
-                  setTokenDraft("");
+                  clearTokenDraft(s().id);
                   setReposDraft(null);
                   setTokenError(null);
                   setOpenId(openId() === s().id ? null : s().id);
@@ -462,6 +486,14 @@ export function IntegrationSources(props: {
                     onInput={(e) => update(idx, { tokenRef: e.currentTarget.value || null })}
                   />
                 </label>
+                <Show when={tokenRefConflictName(props.sources, s().id, s().tokenRef)}>
+                  {(conflict) => (
+                    <p class="integration-error-text">
+                      Имя токена уже занято источником «{conflict()}» — укажите отдельное имя,
+                      иначе токены перезапишут друг друга
+                    </p>
+                  )}
+                </Show>
                 <label class="settings-row">
                   <span class="settings-label">
                     Токен {stateOf(s().id)?.secretSet ? "(задан)" : "(не задан)"}
@@ -473,8 +505,8 @@ export function IntegrationSources(props: {
                     class="settings-select"
                     type="password"
                     placeholder="введите новый токен"
-                    value={tokenDraft()}
-                    onInput={(e) => setTokenDraft(e.currentTarget.value)}
+                    value={tokenDraftFor(s().id)}
+                    onInput={(e) => setTokenDraftFor(s().id, e.currentTarget.value)}
                     onKeyDown={(e) => {
                       if (e.key === "Enter") {
                         e.preventDefault();
